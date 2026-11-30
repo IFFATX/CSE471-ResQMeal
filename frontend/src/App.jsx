@@ -11,6 +11,7 @@ import Home from './components/landing/Home'
 // Dashboard Components
 import DashboardLayout from './components/dashboard/DashboardLayout'
 import CommonDashboard from './pages/dashboard/CommonDashboard.jsx'
+import MyWorkspace from './pages/dashboard/MyWorkspace.jsx'
 
 
 // Donor Pages (Module 1)
@@ -123,7 +124,7 @@ function App() {
 
         <Route path="impact" element={<ComingSoon />} />
 
-        <Route path="my-workspace" element={<ComingSoon />} />
+        <Route path="my-workspace" element={<MyWorkspace />} />
         {/* Donor: Post Food (Module 1) */}
         <Route path="post-food" element={<PostFood />} />
 

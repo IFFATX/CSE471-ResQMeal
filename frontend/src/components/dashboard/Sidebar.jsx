@@ -12,9 +12,7 @@ import {
   Bell,
   Settings,
   Sprout,
-  ChevronRight,
-  CirclePlus,
-  ListChecks
+  ChevronRight
 } from 'lucide-react'
 
 function Sidebar({ isOpen, closeSidebar }) {
@@ -29,20 +27,13 @@ function Sidebar({ isOpen, closeSidebar }) {
 
   const accountItems = [
     { name: 'My Workspace', path: '/dashboard/my-workspace', icon: BriefcaseBusiness },
-    { name: 'Post Food', path: '/dashboard/post-food', icon: CirclePlus, roles: ['donor'] },
-    { name: 'My Listings', path: '/dashboard/my-listings', icon: ListChecks, roles: ['donor'] },
     { name: 'My Profile', path: '/dashboard/profile', icon: UserRound },
     { name: 'Notifications', path: '/dashboard/notifications', icon: Bell },
     { name: 'Settings', path: '/dashboard/settings', icon: Settings },
   ]
 
-  // Logged-in user's role (items with "roles" are shown only to those roles)
-  const userRole = JSON.parse(sessionStorage.getItem('user') || '{}')?.role?.toLowerCase()
-
   const renderMenu = (items) =>
-    items
-      .filter((item) => !item.roles || item.roles.includes(userRole))
-      .map((item) => {
+    items.map((item) => {
       const Icon = item.icon
 
       return (

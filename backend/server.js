@@ -5,6 +5,9 @@ import dotenv from 'dotenv'
 import connectDB from './config/db.js'
 import authRoutes from './routes/authRoutes.js'
 
+import foodRoutes from "./routes/foodRoutes.js";
+import impactRoutes from "./routes/impactRoutes.js";
+
 dotenv.config()
 
 const app = express()
@@ -19,6 +22,10 @@ app.use(express.json())
 
 // Authentication routes
 app.use('/api/auth', authRoutes)
+
+app.use("/uploads", express.static("uploads"));
+app.use("/api/food", foodRoutes);
+app.use("/api/impact", impactRoutes);
 
 // Test route
 app.get('/', (req, res) => {

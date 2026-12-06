@@ -17,6 +17,8 @@ import VolunteerDashboard from './pages/volunteer/VolunteerDashboard'
 import DonorDashboard from './pages/donor/DonorDashboard'
 import VolunteerSetup from './pages/VolunteerSetup'
 import FoodClaims from './pages/FoodClaims'
+import PostFood from './pages/donor/PostFood'
+import MyListings from './pages/donor/MyListings'
 
 // ======================================
 // ROLE-BASED WORKSPACE ROUTER
@@ -150,6 +152,8 @@ function App() {
       <Route path="/dashboard" element={<DashboardLayout />}>
         <Route index element={<CommonDashboard />} />
         <Route path="food" element={<FoodClaims embedded />} />
+        <Route path="post-food" element={<PostFood />} />
+        <Route path="my-listings" element={<MyListings />} />
         <Route path="map" element={<NearbyMap />} />
         <Route path="how-it-works" element={<ComingSoon />} />
         <Route path="impact" element={<ComingSoon />} />

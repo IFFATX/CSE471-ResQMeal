@@ -1,6 +1,7 @@
 import FoodListing from '../models/FoodListing.js'
 import Claim from '../models/Claim.js'
 import User from '../models/User.js'
+import mongoose from 'mongoose'
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -52,6 +53,206 @@ const normalizeFoodListing = (doc, donorMap = new Map()) => {
   }
 }
 
+export const expireFoodListings = async () => {
+  const now = new Date()
+  await FoodListing.updateMany(
+    {
+      expiryTime: { $lte: now },
+      status: { $in: ['Available', 'available', 'Claimed', 'claimed'] },
+    },
+    { $set: { status: 'expired' } }
+  )
+
+  const expiredListings = await FoodListing.find({
+    expiryTime: { $lte: now },
+    status: 'expired',
+  }).select('_id')
+  const expiredIds = expiredListings.map((listing) => listing._id)
+  await Claim.updateMany(
+    { foodListingId: { $in: expiredIds }, status: 'Pending' },
+    { $set: { status: 'Rejected' } }
+  )
+  await Claim.updateMany(
+    { foodListingId: { $in: expiredIds }, status: 'Confirmed' },
+    { $set: { status: 'Cancelled' } }
+  )
+}
+
+const validateListingPayload = (body) => {
+  const foodName = String(body.foodName || body.title || '').trim()
+  const foodType = body.foodType
+  const servings = Number(body.servings ?? body.servingsCount)
+  const expiryTime = new Date(body.expiryTime)
+  const pickupStart = new Date(body.pickupStart)
+  const pickupEnd = new Date(body.pickupEnd)
+  const pickupAddress = String(
+    body.pickupAddress || body.address || body.pickupLocation || ''
+  ).trim()
+  let coordinates = body.location?.coordinates
+
+  if (!foodName) return { error: 'Food name is required.' }
+  if (!['veg', 'non-veg'].includes(foodType)) return { error: 'Food type must be veg or non-veg.' }
+  if (!Number.isInteger(servings) || servings < 1) return { error: 'Servings must be a whole number of at least 1.' }
+  if (
+    !Number.isFinite(pickupStart.getTime()) ||
+    !Number.isFinite(pickupEnd.getTime()) ||
+    pickupEnd <= pickupStart
+  ) {
+    return { error: 'Pickup end time must be after the pickup start time.' }
+  }
+  if (
+    !Number.isFinite(expiryTime.getTime()) ||
+    expiryTime <= new Date() ||
+    expiryTime < pickupEnd
+  ) {
+    return { error: 'Expiry time must be a valid future date and time.' }
+  }
+  if (typeof body.location === 'string') {
+    try {
+      coordinates = JSON.parse(body.location)?.coordinates
+    } catch {
+      return { error: 'Pickup location is invalid.' }
+    }
+  }
+  if (
+    coordinates !== undefined &&
+    (!Array.isArray(coordinates) ||
+      coordinates.length !== 2 ||
+      !Number.isFinite(Number(coordinates[0])) ||
+      !Number.isFinite(Number(coordinates[1])) ||
+      Number(coordinates[0]) < -180 ||
+      Number(coordinates[0]) > 180 ||
+      Number(coordinates[1]) < -90 ||
+      Number(coordinates[1]) > 90)
+  ) {
+    return { error: 'Pickup coordinates must be [longitude, latitude].' }
+  }
+
+  return {
+    value: {
+      foodName,
+      title: foodName,
+      foodType,
+      foodCategory: mapCategoryFromFoodType(foodType),
+      servings,
+      servingsCount: servings,
+      quantity: `${servings} servings`,
+      pickupStart,
+      pickupEnd,
+      pickupWindow: `${pickupStart.toISOString()} - ${pickupEnd.toISOString()}`,
+      pickupDeadline: pickupEnd,
+      expiryTime,
+      pickupAddress,
+      address: pickupAddress,
+      pickupLocation: pickupAddress,
+      description: String(body.description || '').trim(),
+      freshnessNote: String(body.description || 'Prepared today - Safe to share').trim(),
+      ...(coordinates
+        ? { location: { type: 'Point', coordinates: coordinates.map(Number) } }
+        : {}),
+    },
+  }
+}
+
+export const updateFoodListing = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid listing ID.' })
+    }
+    const validated = validateListingPayload(req.body)
+    if (validated.error) return res.status(400).json({ success: false, message: validated.error })
+    const listing = await FoodListing.findOne({
+      _id: req.params.id,
+      donor: req.user._id,
+    })
+    if (!listing) return res.status(404).json({ success: false, message: 'Your listing was not found.' })
+    if (!['Available', 'available'].includes(listing.status)) {
+      return res.status(409).json({ success: false, message: 'Only available listings can be edited.' })
+    }
+    Object.assign(listing, validated.value)
+    listing.donorName = req.user.name
+    await listing.save()
+    return res.status(200).json({ success: true, message: 'Food listing updated.', data: listing })
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message })
+  }
+}
+
+export const cancelFoodListing = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid listing ID.' })
+    }
+    const listing = await FoodListing.findOne({
+      _id: req.params.id,
+      donor: req.user._id,
+    })
+    if (!listing) return res.status(404).json({ success: false, message: 'Your listing was not found.' })
+    if (!['Available', 'available'].includes(listing.status)) {
+      return res.status(409).json({ success: false, message: 'Only available listings can be cancelled.' })
+    }
+    listing.status = 'cancelled'
+    await listing.save()
+    await Claim.updateMany(
+      { foodListingId: listing._id, status: 'Pending' },
+      { $set: { status: 'Rejected' } }
+    )
+    return res.status(200).json({ success: true, message: 'Food listing cancelled.', data: listing })
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message })
+  }
+}
+
+export const repostFoodListing = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid listing ID.' })
+    }
+    const original = await FoodListing.findOne({
+      _id: req.params.id,
+      donor: req.user._id,
+    }).lean()
+    if (!original) return res.status(404).json({ success: false, message: 'Your listing was not found.' })
+    if (!['expired', 'cancelled', 'delivered', 'Completed'].includes(original.status)) {
+      return res.status(409).json({ success: false, message: 'Only closed listings can be reposted.' })
+    }
+    const { _id, createdAt, updatedAt, status, __v, ...copy } = original
+    const pickupStart = req.body.pickupStart
+      ? new Date(req.body.pickupStart)
+      : new Date(Date.now() + 15 * 60 * 1000)
+    const pickupEnd = req.body.pickupEnd
+      ? new Date(req.body.pickupEnd)
+      : new Date(Date.now() + 75 * 60 * 1000)
+    const expiryTime = req.body.expiryTime
+      ? new Date(req.body.expiryTime)
+      : new Date(Date.now() + 3 * 60 * 60 * 1000)
+    if (
+      !Number.isFinite(pickupStart.getTime()) ||
+      !Number.isFinite(pickupEnd.getTime()) ||
+      !Number.isFinite(expiryTime.getTime()) ||
+      pickupEnd <= pickupStart ||
+      expiryTime < pickupEnd ||
+      expiryTime <= new Date()
+    ) {
+      return res.status(400).json({ success: false, message: 'Reposted pickup and expiry times must be valid and in the future.' })
+    }
+    const listing = await FoodListing.create({
+      ...copy,
+      donor: req.user._id,
+      donorName: req.user.name,
+      pickupStart,
+      pickupEnd,
+      pickupWindow: `${pickupStart.toISOString()} - ${pickupEnd.toISOString()}`,
+      pickupDeadline: pickupEnd,
+      status: 'available',
+      expiryTime,
+    })
+    return res.status(201).json({ success: true, message: 'Listing reposted as a new available donation.', data: listing })
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message })
+  }
+}
+
 // Initial seed helper to populate sample listings matching the Figma design
 export const seedSampleFoodListings = async () => {
   const count = await FoodListing.countDocuments()
@@ -99,7 +300,8 @@ export const seedSampleFoodListings = async () => {
 // @route   GET /api/food/available
 export const getAvailableFoodListings = async (req, res) => {
   try {
-    const { category, search, status } = req.query
+    await expireFoodListings()
+    const { category, foodType, search, status, minServings, expiringSoon, lat, lng, sort } = req.query
     const filter = {}
 
     if (status && status !== 'All') {
@@ -116,6 +318,9 @@ export const getAvailableFoodListings = async (req, res) => {
       } else {
         filter.foodCategory = category
       }
+    }
+    if (foodType === 'veg' || foodType === 'non-veg') {
+      filter.foodType = foodType
     }
 
     const rawListings = await FoodListing.collection
@@ -144,6 +349,50 @@ export const getAvailableFoodListings = async (req, res) => {
           (item.donorName || '').toLowerCase().includes(q) ||
           (item.pickupLocation || '').toLowerCase().includes(q)
       )
+    }
+
+    if (minServings) {
+      const minimum = Number(minServings)
+      if (!Number.isNaN(minimum) && minimum > 0) {
+        listings = listings.filter((item) => (item.servingsCount || 0) >= minimum)
+      }
+    }
+
+    if (expiringSoon === 'true') {
+      const soon = Date.now() + 6 * 60 * 60 * 1000
+      listings = listings.filter((item) => {
+        if (!item.expiryTime) return false
+        const expiry = new Date(item.expiryTime).getTime()
+        return expiry > 0 && expiry <= soon
+      })
+    }
+
+    if (sort === 'expiry') {
+      listings.sort((a, b) => {
+        const aTime = a.expiryTime ? new Date(a.expiryTime).getTime() : Number.MAX_SAFE_INTEGER
+        const bTime = b.expiryTime ? new Date(b.expiryTime).getTime() : Number.MAX_SAFE_INTEGER
+        return aTime - bTime
+      })
+    }
+
+    if (sort === 'distance' && lat && lng) {
+      const fromLat = Number(lat)
+      const fromLng = Number(lng)
+      const distance = (item) => {
+        const coords = item.location?.coordinates
+        if (!coords?.length) return Number.MAX_SAFE_INTEGER
+        const toRad = (value) => (value * Math.PI) / 180
+        const dLat = toRad(coords[1] - fromLat)
+        const dLng = toRad(coords[0] - fromLng)
+        const a =
+          Math.sin(dLat / 2) ** 2 +
+          Math.cos(toRad(fromLat)) * Math.cos(toRad(coords[1])) * Math.sin(dLng / 2) ** 2
+        return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+      }
+      listings = listings
+        .map((item) => ({ item, distanceKm: distance(item) }))
+        .sort((a, b) => a.distanceKm - b.distanceKm)
+        .map(({ item }) => item)
     }
 
     return res.status(200).json({
@@ -214,6 +463,7 @@ export const submitFoodClaim = async (req, res) => {
 
     const newClaim = await Claim.create({
       foodListingId: foodItem._id,
+      ngo: req.user?._id || null,
       ngoName: trimmedNgo,
       claimReference,
       requestedServings:

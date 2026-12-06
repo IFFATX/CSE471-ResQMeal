@@ -33,7 +33,7 @@ export const getMyNgoProfile = async (req, res) => {
 // Create or update the logged-in NGO's organization profile
 export const upsertMyNgoProfile = async (req, res) => {
   try {
-    const { organizationName, address, peopleServed, foodPreference } = req.body
+    const { organizationName, address, peopleServed, foodPreference, location } = req.body
 
     const trimmedName = typeof organizationName === 'string' ? organizationName.trim() : ''
     const trimmedAddress = typeof address === 'string' ? address.trim() : ''
@@ -74,6 +74,9 @@ export const upsertMyNgoProfile = async (req, res) => {
       existingProfile.address = trimmedAddress
       existingProfile.peopleServed = parsedPeople
       existingProfile.foodPreference = foodPreference
+      if (location?.coordinates?.length === 2) {
+        existingProfile.location = { type: 'Point', coordinates: location.coordinates }
+      }
 
       await existingProfile.save()
 
@@ -90,6 +93,9 @@ export const upsertMyNgoProfile = async (req, res) => {
       address: trimmedAddress,
       peopleServed: parsedPeople,
       foodPreference,
+      ...(location?.coordinates?.length === 2
+        ? { location: { type: 'Point', coordinates: location.coordinates } }
+        : {}),
     })
 
     return res.status(201).json({

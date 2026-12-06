@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
 const API_BASE = import.meta.env.VITE_API_URL || ''
@@ -21,8 +21,9 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
     }
   })()
 
-  const ngoName =
+  const [ngoName, setNgoName] = useState(
     storedUser?.role === 'ngo' && storedUser?.name ? storedUser.name : 'Hope Kitchen'
+  )
   const displayName = storedUser?.name || ngoName
   const initials = displayName
     .split(' ')
@@ -43,14 +44,21 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
 
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All food types')
-  const [sortBy, setSortBy] = useState('nearest')
+  const [foodType, setFoodType] = useState('all')
+  const [minimumServings, setMinimumServings] = useState('')
+  const [expiringSoon, setExpiringSoon] = useState(false)
+  const [sortBy, setSortBy] = useState('newest')
+  const [userLocation, setUserLocation] = useState(null)
+  const [currentTime, setCurrentTime] = useState(() => Date.now())
 
   const [loading, setLoading] = useState(true)
   const [actionId, setActionId] = useState(null)
   const [feedback, setFeedback] = useState({ text: '', type: '' })
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
+      const token = sessionStorage.getItem('token')
+      const authHeaders = token ? { Authorization: `Bearer ${token}` } : {}
       const availParams = new URLSearchParams({ status: 'Available' })
       if (category !== 'All food types') availParams.set('category', category)
 
@@ -61,6 +69,16 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
         fetch(`${API_BASE}/api/claims/review-queue`),
       ])
 
+      if (storedUser?.role === 'ngo' && token) {
+        const profileRes = await fetch(`${API_BASE}/api/ngo/profile`, { headers: authHeaders })
+        if (profileRes.ok) {
+          const profileJson = await profileRes.json()
+          if (profileJson.profile?.organizationName) {
+            setNgoName(profileJson.profile.organizationName)
+          }
+        }
+      }
+
       const [availJson, claimedJson, ngoClaimsJson, reviewJson] = await Promise.all([
         availRes.json(),
         claimedRes.json(),
@@ -70,8 +88,8 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
 
       if (availRes.ok && Array.isArray(availJson.data)) {
         setAvailableListings(availJson.data)
-        if (!selectedId && availJson.data.length > 0) {
-          setSelectedId(availJson.data[0]._id)
+        if (availJson.data.length > 0) {
+          setSelectedId((current) => current || availJson.data[0]._id)
         }
       }
       if (claimedRes.ok && Array.isArray(claimedJson.data)) {
@@ -89,28 +107,88 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
     } finally {
       setLoading(false)
     }
-  }
+  }, [category, ngoName, storedUser?.role])
 
   useEffect(() => {
-    fetchData()
-  }, [category])
+    let active = true
+    Promise.resolve().then(() => active && fetchData())
+    return () => {
+      active = false
+    }
+  }, [fetchData])
+
+  useEffect(() => {
+    const timer = setInterval(() => setCurrentTime(Date.now()), 60 * 1000)
+    return () => clearInterval(timer)
+  }, [])
 
   const filteredAvailable = useMemo(() => {
     const q = search.trim().toLowerCase()
+    const now = currentTime
+    const soon = now + 6 * 60 * 60 * 1000
     const list = availableListings.filter((item) => {
-      if (!q) return true
-      return (
+      const matchesSearch = !q || (
         item.foodName?.toLowerCase().includes(q) ||
         item.donorName?.toLowerCase().includes(q) ||
         item.pickupLocation?.toLowerCase().includes(q)
       )
+      const servings = item.servingsCount || item.servings || 0
+      const expiry = item.expiryTime ? new Date(item.expiryTime).getTime() : null
+      return (
+        matchesSearch &&
+        (foodType === 'all' || item.foodType === foodType) &&
+        (!minimumServings || servings >= Number(minimumServings)) &&
+        (!expiringSoon || (expiry !== null && expiry > now && expiry <= soon))
+      )
     })
 
     if (sortBy === 'servings') {
-      return [...list].sort((a, b) => (b.servingsCount || 0) - (a.servingsCount || 0))
+      return [...list].sort(
+        (a, b) =>
+          (b.servingsCount || b.servings || 0) -
+          (a.servingsCount || a.servings || 0)
+      )
+    }
+    if (sortBy === 'expiry') {
+      return [...list].sort((a, b) =>
+        (a.expiryTime ? new Date(a.expiryTime).getTime() : Infinity) -
+        (b.expiryTime ? new Date(b.expiryTime).getTime() : Infinity)
+      )
+    }
+    if (sortBy === 'distance' && userLocation) {
+      const distanceFromUser = (item) => {
+        const [lng, lat] = item.location?.coordinates || []
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return Infinity
+        const toRad = (value) => (value * Math.PI) / 180
+        const dLat = toRad(lat - userLocation.lat)
+        const dLng = toRad(lng - userLocation.lng)
+        const a =
+          Math.sin(dLat / 2) ** 2 +
+          Math.cos(toRad(userLocation.lat)) *
+            Math.cos(toRad(lat)) *
+            Math.sin(dLng / 2) ** 2
+        return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+      }
+      return [...list].sort((a, b) => distanceFromUser(a) - distanceFromUser(b))
     }
     return list
-  }, [availableListings, search, sortBy])
+  }, [availableListings, search, sortBy, foodType, minimumServings, expiringSoon, userLocation, currentTime])
+
+  const handleUseLocationForSorting = () => {
+    if (!navigator.geolocation) {
+      setFeedback({ text: 'Location is not supported by this browser.', type: 'error' })
+      return
+    }
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setUserLocation({ lat: coords.latitude, lng: coords.longitude })
+        setSortBy('distance')
+        setFeedback({ text: 'Listings sorted by distance from your location.', type: 'success' })
+      },
+      () => setFeedback({ text: 'Could not access your location. Check browser location permission.', type: 'error' }),
+      { enableHighAccuracy: true, timeout: 8000 }
+    )
+  }
 
   const pendingNgoClaims = useMemo(
     () => ngoClaims.filter((c) => c.status === 'Pending'),
@@ -197,6 +275,28 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
         type: 'success',
       })
       await fetchData()
+    } catch (err) {
+      setFeedback({ text: err.message, type: 'error' })
+    } finally {
+      setActionId(null)
+    }
+  }
+
+  const handleRequestDelivery = async (claimId) => {
+    const token = sessionStorage.getItem('token')
+    setActionId(claimId)
+    setFeedback({ text: '', type: '' })
+    try {
+      const res = await fetch(`${API_BASE}/api/deliveries/request/${claimId}`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.message || 'Failed to request pickup.')
+      setFeedback({
+        text: 'Pickup requested. The delivery is now visible to available volunteers.',
+        type: 'success',
+      })
     } catch (err) {
       setFeedback({ text: err.message, type: 'error' })
     } finally {
@@ -458,15 +558,55 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
                     <option value="Vegetarian">Vegetarian</option>
                   </select>
 
+                  <select
+                    value={foodType}
+                    onChange={(e) => setFoodType(e.target.value)}
+                    aria-label="Filter by food preference"
+                    className="bg-[#fffcf5] border border-[#d4cab5] rounded-[12px] px-3.5 h-[46px] text-[13px] text-[#25251f] focus:outline-none"
+                  >
+                    <option value="all">Veg and non-veg</option>
+                    <option value="veg">Veg only</option>
+                    <option value="non-veg">Non-veg only</option>
+                  </select>
+
+                  <input
+                    type="number"
+                    min="1"
+                    value={minimumServings}
+                    onChange={(e) => setMinimumServings(e.target.value)}
+                    aria-label="Minimum servings"
+                    placeholder="Min servings"
+                    className="w-28 bg-[#fffcf5] border border-[#d4cab5] rounded-[12px] px-3 h-[46px] text-[13px] text-[#25251f] focus:outline-none"
+                  />
+
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    aria-label="Sort food listings"
+                    className="bg-[#fffcf5] border border-[#d4cab5] rounded-[12px] px-3.5 h-[46px] text-[13px] text-[#25251f] focus:outline-none"
+                  >
+                    <option value="newest">Newest first</option>
+                    <option value="expiry">Expiry time</option>
+                    <option value="servings">Most servings</option>
+                    <option value="distance" disabled={!userLocation}>Distance</option>
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-[#625E54] dark:text-[#A8B5A9]">
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={expiringSoon}
+                      onChange={(event) => setExpiringSoon(event.target.checked)}
+                    />
+                    Expiring within 6 hours
+                  </label>
                   <button
                     type="button"
-                    onClick={() =>
-                      setSortBy((prev) => (prev === 'nearest' ? 'servings' : 'nearest'))
-                    }
-                    className="bg-[#fffcf5] border border-[#d4cab5] rounded-[12px] px-3.5 h-[46px] flex items-center gap-2 text-[13px] text-[#25251f] cursor-pointer hover:bg-[#e3ecdd]/40"
+                    onClick={handleUseLocationForSorting}
+                    className="font-semibold text-[#237A45] dark:text-[#A5D6A7] hover:underline"
                   >
-                    <img src="/assets/figma/arrow-up-down.svg" alt="" className="w-4 h-4" />
-                    <span>{sortBy === 'nearest' ? 'Nearest first' : 'Most servings'}</span>
+                    {userLocation ? 'Refresh distance location' : 'Sort by my location'}
                   </button>
                 </div>
 
@@ -657,16 +797,28 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
                           </p>
                         </div>
 
-                        {(claim.status === 'Pending' || claim.status === 'Confirmed') && (
-                          <button
-                            type="button"
-                            disabled={actionId === claim._id}
-                            onClick={() => handleCancelClaim(claim._id)}
-                            className="px-4 py-2 rounded-full border border-red-300 text-red-700 text-xs font-semibold hover:bg-red-50 transition cursor-pointer self-start sm:self-center"
-                          >
-                            {actionId === claim._id ? 'Cancelling...' : 'Cancel claim'}
-                          </button>
-                        )}
+                        <div className="flex flex-wrap gap-2 self-start sm:self-center">
+                          {claim.status === 'Confirmed' && (
+                            <button
+                              type="button"
+                              disabled={actionId === claim._id}
+                              onClick={() => handleRequestDelivery(claim._id)}
+                              className="px-4 py-2 rounded-full bg-[#227a47] text-white text-xs font-semibold hover:bg-[#185b36] transition cursor-pointer"
+                            >
+                              {actionId === claim._id ? 'Requesting...' : 'Request pickup'}
+                            </button>
+                          )}
+                          {(claim.status === 'Pending' || claim.status === 'Confirmed') && (
+                            <button
+                              type="button"
+                              disabled={actionId === claim._id}
+                              onClick={() => handleCancelClaim(claim._id)}
+                              className="px-4 py-2 rounded-full border border-red-300 text-red-700 text-xs font-semibold hover:bg-red-50 transition cursor-pointer"
+                            >
+                              {actionId === claim._id ? 'Cancelling...' : 'Cancel claim'}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )
                   })

@@ -3,6 +3,8 @@ import { NavLink } from 'react-router-dom'
 
 import {
   LayoutDashboard,
+  CirclePlus,
+  ClipboardList,
   Utensils,
   MapPin,
   CircleHelp,
@@ -20,6 +22,8 @@ function Sidebar({ isOpen, closeSidebar }) {
   const menuItems = [
     { name: 'Overview', path: '/dashboard', icon: LayoutDashboard },
     { name: 'Explore Food', path: '/dashboard/food', icon: Utensils },
+    { name: 'Post Food', path: '/dashboard/post-food', icon: CirclePlus },
+    { name: 'My Listings', path: '/dashboard/my-listings', icon: ClipboardList },
     { name: 'Nearby Map', path: '/dashboard/map', icon: MapPin },
     { name: 'How It Works', path: '/dashboard/how-it-works', icon: CircleHelp },
     { name: 'Community Impact', path: '/dashboard/impact', icon: HeartHandshake },

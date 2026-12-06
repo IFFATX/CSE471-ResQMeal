@@ -12,9 +12,10 @@ import dashboardRoutes from './routes/dashboardRoutes.js'
 import deliveryRoutes from './routes/deliveryRoutes.js'
 import volunteerRoutes from './routes/volunteerRoutes.js'
 import foodClaimRoutes from './routes/foodClaimRoutes.js'
+import foodRoutes from './routes/foodRoutes.js'
 import ngoRoutes from './routes/ngoRoutes.js'
 import mapRoutes from './routes/mapRoutes.js'
-import { seedSampleFoodListings } from './controllers/foodClaimController.js'
+import { seedSampleFoodListings, expireFoodListings } from './controllers/foodClaimController.js'
 
 dotenv.config()
 
@@ -61,6 +62,8 @@ app.use('/api/dashboard', dashboardRoutes)
 
 // Volunteer Delivery routes
 app.use('/api/deliveries', deliveryRoutes)
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')))
+app.use('/api/food', foodRoutes)
 
 // NGO profile routes
 app.use('/api/ngo', ngoRoutes)
@@ -95,6 +98,13 @@ const startServer = async () => {
   try {
     await connectDB()
     await seedSampleFoodListings()
+    await expireFoodListings()
+    const expiryTimer = setInterval(() => {
+      expireFoodListings().catch((error) =>
+        console.error('Automatic food listing expiry failed:', error.message)
+      )
+    }, 60 * 1000)
+    expiryTimer.unref()
     await seedDemoAdmin()
 
     const PORT = process.env.PORT || 5000

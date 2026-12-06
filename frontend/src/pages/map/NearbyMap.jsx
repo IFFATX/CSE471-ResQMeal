@@ -14,8 +14,8 @@ import {
   AlertCircle,
   Navigation,
 } from 'lucide-react'
+import { API_BASE_URL } from '../../config/api'
 
-const API_BASE_URL = 'http://localhost:5000'
 const DEFAULT_CENTER = { lat: 23.7732, lng: 90.4247 }
 const RADIUS_PRESETS = [1, 3, 5, 10, 20]
 

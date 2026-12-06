@@ -37,11 +37,23 @@ const ngoProfileSchema = new mongoose.Schema(
       },
       required: [true, 'Food preference is required.'],
     },
+    location: {
+      type: {
+        type: String,
+        enum: ['Point'],
+      },
+      coordinates: {
+        type: [Number],
+        default: undefined,
+      },
+    },
   },
   {
     timestamps: true,
   }
 )
+
+ngoProfileSchema.index({ location: '2dsphere' })
 
 const NgoProfile = mongoose.model('NgoProfile', ngoProfileSchema)
 

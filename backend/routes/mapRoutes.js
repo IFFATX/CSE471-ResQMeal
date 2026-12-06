@@ -3,6 +3,9 @@ import { protect } from '../middleware/authMiddleware.js'
 import {
   getNearbyListings,
   seedNearbyListings,
+  geocodeAddress,
+  reverseGeocode,
+  getSmartNgoMatches,
 } from '../controllers/mapController.js'
 
 const router = express.Router()
@@ -12,5 +15,8 @@ router.get('/nearby', protect, getNearbyListings)
 
 // Helper endpoint to populate demo listings around a location
 router.post('/seed', protect, seedNearbyListings)
+router.get('/geocode', protect, geocodeAddress)
+router.get('/reverse-geocode', protect, reverseGeocode)
+router.get('/matches/:listingId', protect, getSmartNgoMatches)
 
 export default router

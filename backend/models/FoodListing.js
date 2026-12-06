@@ -36,6 +36,26 @@ const foodListingSchema = new mongoose.Schema(
       type: Number,
       min: 1,
     },
+    pickupStart: {
+      type: Date,
+    },
+    pickupEnd: {
+      type: Date,
+    },
+    photos: {
+      type: [String],
+      default: [],
+    },
+    description: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    pickupAddress: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     quantity: {
       type: String,
       trim: true,
@@ -98,6 +118,15 @@ const foodListingSchema = new mongoose.Schema(
         },
       },
     },
+    volunteer: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    deliveredAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,
@@ -105,6 +134,7 @@ const foodListingSchema = new mongoose.Schema(
 )
 
 foodListingSchema.index({ location: '2dsphere' })
+foodListingSchema.index({ status: 1, expiryTime: 1 })
 
 const FoodListing = mongoose.model('FoodListing', foodListingSchema)
 

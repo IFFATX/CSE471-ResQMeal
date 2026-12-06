@@ -2,6 +2,16 @@ import mongoose from "mongoose";
 
 const deliverySchema = new mongoose.Schema(
   {
+    claim: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Claim",
+      default: null,
+    },
+    listing: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "FoodListing",
+      default: null,
+    },
     // Food information
     foodName: {
       type: String,
@@ -83,6 +93,23 @@ const deliverySchema = new mongoose.Schema(
 
     handoverVerifiedAt: {
       type: Date,
+      default: null,
+    },
+    pickupLocation: {
+      type: { type: String, enum: ["Point"], default: "Point" },
+      coordinates: { type: [Number], default: undefined },
+    },
+    ngoLocation: {
+      type: { type: String, enum: ["Point"], default: "Point" },
+      coordinates: { type: [Number], default: undefined },
+    },
+    volunteerLocation: {
+      type: { type: String, enum: ["Point"], default: "Point" },
+      coordinates: { type: [Number], default: undefined },
+      updatedAt: { type: Date, default: null },
+    },
+    estimatedArrivalMinutes: {
+      type: Number,
       default: null,
     },
   },

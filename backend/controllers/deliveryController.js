@@ -3,6 +3,9 @@ import User from "../models/User.js";
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import { randomInt } from "crypto";
+import Claim from "../models/Claim.js";
+import FoodListing from "../models/FoodListing.js";
+import NgoProfile from "../models/NgoProfile.js";
 
 // Generate a secure 6-digit OTP
 const generateOTP = () => {
@@ -337,3 +340,108 @@ export const verifyDeliveryOTP = async (req, res) => {
     });
   }
 };
+
+export const requestDelivery = async (req, res) => {
+  try {
+    const claim = await Claim.findById(req.params.claimId).populate("foodListingId")
+    if (!claim) return res.status(404).json({ success: false, message: "Claim not found." })
+    if (claim.status !== "Confirmed") {
+      return res.status(400).json({ success: false, message: "Only confirmed claims can request a pickup." })
+    }
+
+    const existing = await Delivery.findOne({ claim: claim._id, status: { $ne: "cancelled" } })
+    if (existing) return res.status(200).json({ success: true, data: existing })
+
+    const listing = await FoodListing.findById(claim.foodListingId)
+    if (!listing) return res.status(404).json({ success: false, message: "Associated listing not found." })
+    const ngoProfile = await NgoProfile.findOne({ user: req.user?._id })
+    const servings = listing.servingsCount || listing.servings || claim.requestedServings || 1
+
+    const delivery = await Delivery.create({
+      claim: claim._id,
+      listing: listing._id,
+      foodName: listing.foodName || listing.title || "Surplus food",
+      servings,
+      quantityKg: Math.max(0.1, servings * 0.25),
+      donor: listing.donor,
+      ngo: req.user?._id || claim.ngo,
+      pickupAddress: listing.pickupLocation || listing.address || "Pickup address",
+      pickupDeadline: listing.expiryTime || new Date(Date.now() + 24 * 60 * 60 * 1000),
+      pickupLocation: listing.location?.coordinates?.length === 2
+        ? { type: "Point", coordinates: listing.location.coordinates }
+        : undefined,
+      ngoLocation: ngoProfile?.location?.coordinates?.length === 2
+        ? { type: "Point", coordinates: ngoProfile.location.coordinates }
+        : undefined,
+      status: "requested",
+    })
+
+    return res.status(201).json({ success: true, message: "Pickup requested for volunteers.", data: delivery })
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message })
+  }
+}
+
+export const updateVolunteerLocation = async (req, res) => {
+  try {
+    const lat = Number(req.body.lat)
+    const lng = Number(req.body.lng)
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return res.status(400).json({ success: false, message: "Valid lat and lng are required." })
+    }
+    const delivery = await Delivery.findById(req.params.id)
+    if (!delivery) return res.status(404).json({ success: false, message: "Delivery not found." })
+
+    delivery.volunteerLocation = { type: "Point", coordinates: [lng, lat], updatedAt: new Date() }
+    if (delivery.ngoLocation?.coordinates?.length === 2) {
+      const [vLng, vLat] = [lng, lat]
+      const [nLng, nLat] = delivery.ngoLocation.coordinates
+      const toRad = (v) => (v * Math.PI) / 180
+      const dLat = toRad(nLat - vLat)
+      const dLng = toRad(nLng - vLng)
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(vLat)) * Math.cos(toRad(nLat)) * Math.sin(dLng / 2) ** 2
+      const km = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+      delivery.estimatedArrivalMinutes = Math.max(1, Math.round((km / 30) * 60))
+    }
+    await delivery.save()
+    return res.status(200).json({ success: true, data: delivery })
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message })
+  }
+}
+
+export const getDeliveryTracking = async (req, res) => {
+  try {
+    const delivery = await Delivery.findById(req.params.id)
+      .populate("donor", "name phone")
+      .populate("ngo", "name phone")
+      .populate("volunteer", "name phone")
+    if (!delivery) return res.status(404).json({ success: false, message: "Delivery not found." })
+    return res.status(200).json({ success: true, data: delivery })
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message })
+  }
+}
+
+export const checkDeliverySafety = async (req, res) => {
+  try {
+    const delivery = await Delivery.findById(req.params.id)
+    if (!delivery) return res.status(404).json({ success: false, message: "Delivery not found." })
+
+    const travelMinutes = Number(req.query.travelMinutes || 45)
+    const hoursAtRisk = travelMinutes / 60
+    const safeHours = 4
+    const safe = hoursAtRisk <= safeHours
+    return res.status(200).json({
+      success: true,
+      data: {
+        safe,
+        travelMinutes,
+        safeTimeHours: safeHours,
+        warning: safe ? "Estimated arrival is within the safe-time limit." : "Risky delivery: travel time exceeds the safe-time limit.",
+      },
+    })
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message })
+  }
+}

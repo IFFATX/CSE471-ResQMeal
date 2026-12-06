@@ -2,6 +2,11 @@ import mongoose from 'mongoose'
 
 const claimSchema = new mongoose.Schema(
   {
+    ngo: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
     foodListingId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'FoodListing',

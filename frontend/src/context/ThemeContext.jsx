@@ -2,7 +2,9 @@ import { createContext, useContext, useEffect, useState } from "react";
 
 const ThemeContext = createContext();
 
-const THEME_API_URL = "http://localhost:5000/api/auth/preferences/theme";
+import { API_BASE_URL } from "../config/api";
+
+const THEME_API_URL = `${API_BASE_URL}/api/auth/preferences/theme`;
 
 // Theme Provider
 export function ThemeProvider({ children }) {

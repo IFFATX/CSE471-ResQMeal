@@ -13,8 +13,8 @@ import {
   Save,
   ShieldCheck,
 } from 'lucide-react'
+import { API_BASE_URL } from '../../config/api'
 
-const API_BASE_URL = 'http://localhost:5000'
 
 const FOOD_PREFERENCE_OPTIONS = [
   {
@@ -157,6 +157,22 @@ function NgoProfile() {
     setSaving(true)
 
     try {
+      let location = null
+      try {
+        const geocodeResponse = await fetch(
+          `${API_BASE_URL}/api/map/geocode?${new URLSearchParams({ address: trimmedAddress })}`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        )
+        const geocodeData = await geocodeResponse.json()
+        if (geocodeResponse.ok && geocodeData.data?.[0]) {
+          location = {
+            coordinates: [geocodeData.data[0].lng, geocodeData.data[0].lat],
+          }
+        }
+      } catch {
+        // Address can still be saved; coordinates are optional until geocoding succeeds.
+      }
+
       const response = await fetch(`${API_BASE_URL}/api/ngo/profile`, {
         method: 'PUT',
         headers: {
@@ -168,6 +184,7 @@ function NgoProfile() {
           address: trimmedAddress,
           peopleServed: parsedPeople,
           foodPreference: formData.foodPreference,
+          location,
         }),
       })
 

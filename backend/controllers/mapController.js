@@ -1,4 +1,6 @@
 import FoodListing from '../models/FoodListing.js'
+import NgoProfile from '../models/NgoProfile.js'
+import Delivery from '../models/Delivery.js'
 
 // Haversine formula to compute distance in km between two [lat, lng] points
 function calculateDistanceKm(lat1, lng1, lat2, lng2) {
@@ -48,8 +50,7 @@ export const getNearbyListings = async (req, res) => {
     }
 
     const matchStage = {
-      status: 'available',
-      expiryTime: { $gt: new Date() },
+      status: { $in: ['available', 'Available'] },
     }
 
     if (foodType === 'veg' || foodType === 'non-veg') {
@@ -208,5 +209,110 @@ export const seedNearbyListings = async (req, res) => {
       success: false,
       message: 'Failed to seed sample food listings.',
     })
+  }
+}
+
+export const geocodeAddress = async (req, res) => {
+  try {
+    const address = String(req.query.address || '').trim()
+    if (!address) {
+      return res.status(400).json({ success: false, message: 'Address is required.' })
+    }
+
+    const url = new URL('https://nominatim.openstreetmap.org/search')
+    url.searchParams.set('q', address)
+    url.searchParams.set('format', 'json')
+    url.searchParams.set('limit', '5')
+    const response = await fetch(url, {
+      headers: { 'User-Agent': 'ResQMeal/1.0 (academic project)' },
+    })
+    if (!response.ok) throw new Error('Geocoding service unavailable.')
+
+    const results = await response.json()
+    return res.status(200).json({
+      success: true,
+      data: results.map((item) => ({
+        label: item.display_name,
+        lat: Number(item.lat),
+        lng: Number(item.lon),
+      })),
+    })
+  } catch (error) {
+    return res.status(502).json({ success: false, message: error.message })
+  }
+}
+
+export const reverseGeocode = async (req, res) => {
+  try {
+    const lat = Number(req.query.lat)
+    const lng = Number(req.query.lng)
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return res.status(400).json({ success: false, message: 'Valid lat and lng are required.' })
+    }
+
+    const url = new URL('https://nominatim.openstreetmap.org/reverse')
+    url.searchParams.set('lat', String(lat))
+    url.searchParams.set('lon', String(lng))
+    url.searchParams.set('format', 'json')
+    const response = await fetch(url, {
+      headers: { 'User-Agent': 'ResQMeal/1.0 (academic project)' },
+    })
+    if (!response.ok) throw new Error('Reverse geocoding service unavailable.')
+    const result = await response.json()
+    return res.status(200).json({
+      success: true,
+      address: result.display_name || '',
+      lat,
+      lng,
+    })
+  } catch (error) {
+    return res.status(502).json({ success: false, message: error.message })
+  }
+}
+
+export const getSmartNgoMatches = async (req, res) => {
+  try {
+    const listing = await FoodListing.findById(req.params.listingId).lean()
+    if (!listing) return res.status(404).json({ success: false, message: 'Food listing not found.' })
+
+    const ngos = await NgoProfile.find({}).populate('user', 'name').lean()
+    const matches = await Promise.all(
+      ngos.map(async (ngo) => {
+        let distanceKm = null
+        const ngoCoords = ngo.location?.coordinates
+        const listingCoords = listing.location?.coordinates
+        if (ngoCoords?.length === 2 && listingCoords?.length === 2) {
+          distanceKm = calculateDistanceKm(ngoCoords[1], ngoCoords[0], listingCoords[1], listingCoords[0])
+        }
+
+        const distanceScore = distanceKm === null ? 10 : Math.max(0, 35 - distanceKm * 3)
+        const preferenceScore =
+          ngo.foodPreference === 'both' || ngo.foodPreference === listing.foodType ? 30 : 0
+        const capacityScore = Math.min(25, ((ngo.peopleServed || 0) / 100) * 25)
+        const delivered = await Delivery.countDocuments({ ngo: ngo.user?._id, status: 'delivered' })
+        const activityScore = Math.min(10, delivered)
+
+        const score = Math.round(distanceScore + preferenceScore + capacityScore + activityScore)
+        return {
+          ngoId: ngo.user?._id,
+          organizationName: ngo.organizationName,
+          address: ngo.address,
+          peopleServed: ngo.peopleServed,
+          foodPreference: ngo.foodPreference,
+          distanceKm,
+          score,
+          reasons: [
+            ...(distanceKm !== null ? [`${distanceKm.toFixed(1)} km from pickup`] : ['Location can be confirmed']),
+            preferenceScore ? 'Matches food preference' : 'Food preference mismatch',
+            `${ngo.peopleServed || 0} people served`,
+          ],
+        }
+      })
+    )
+
+    matches.sort((a, b) => b.score - a.score)
+    return res.status(200).json({ success: true, listingId: listing._id, data: matches })
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message })
   }
 }

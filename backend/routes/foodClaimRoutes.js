@@ -1,6 +1,5 @@
 import express from 'express'
 import {
-  getAvailableFoodListings,
   submitFoodClaim,
   getNgoClaims,
   getDonorReviewQueue,
@@ -9,9 +8,6 @@ import {
 } from '../controllers/foodClaimController.js'
 
 const router = express.Router()
-
-// Food Listings
-router.get('/food/available', getAvailableFoodListings)
 
 // Claims
 router.post('/claims/request', submitFoodClaim)

@@ -8,6 +8,8 @@ import { fileURLToPath } from 'url'
 import connectDB from './config/db.js'
 import User from './models/User.js'
 import authRoutes from './routes/authRoutes.js'
+import dashboardRoutes from './routes/dashboardRoutes.js'
+import deliveryRoutes from './routes/deliveryRoutes.js'
 import volunteerRoutes from './routes/volunteerRoutes.js'
 import foodClaimRoutes from './routes/foodClaimRoutes.js'
 import { seedSampleFoodListings } from './controllers/foodClaimController.js'
@@ -39,17 +41,26 @@ const seedDemoAdmin = async () => {
 
 const app = express()
 
-// CORS — allow all origins in production (Render), restrict to localhost in dev
-const allowedOrigins = process.env.NODE_ENV === 'production'
-  ? true  // allow all origins — Render serves frontend from same domain
-  : 'http://localhost:5173'
+// Middleware MUST come before routes
+const allowedOrigins =
+  process.env.NODE_ENV === 'production'
+    ? true
+    : 'http://localhost:5173'
 
 app.use(cors({ origin: allowedOrigins, credentials: true }))
 
 app.use(express.json())
 
-// API Routes
+// Authentication routes
 app.use('/api/auth', authRoutes)
+
+// Dashboard routes
+app.use('/api/dashboard', dashboardRoutes)
+
+// Volunteer Delivery routes
+app.use('/api/deliveries', deliveryRoutes)
+
+// Volunteer Profile & Food Claim routes
 app.use('/api/volunteer', volunteerRoutes)
 app.use('/api', foodClaimRoutes)
 
@@ -62,8 +73,12 @@ if (process.env.NODE_ENV === 'production') {
     res.sendFile(path.join(frontendDist, 'index.html'))
   })
 } else {
+  // Test route
   app.get('/', (req, res) => {
-    res.status(200).json({ success: true, message: 'Welcome to ResQMeal API!' })
+    res.status(200).json({
+      success: true,
+      message: 'Welcome to ResQMeal API!',
+    })
   })
 }
 

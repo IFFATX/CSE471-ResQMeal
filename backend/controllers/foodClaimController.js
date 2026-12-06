@@ -1,7 +1,54 @@
 import FoodListing from '../models/FoodListing.js'
 import Claim from '../models/Claim.js'
+import User from '../models/User.js'
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+const normalizeStatus = (status) => {
+  const s = (status || '').toLowerCase()
+  if (s === 'available') return 'Available'
+  if (s === 'claimed') return 'Claimed'
+  if (s === 'completed' || s === 'delivered') return 'Completed'
+  return status || 'Available'
+}
+
+const mapCategoryFromFoodType = (foodType) => {
+  const t = (foodType || '').toLowerCase()
+  if (t === 'veg') return 'Vegetarian'
+  if (t === 'non-veg') return 'Cooked Meal'
+  return 'Cooked Meal'
+}
+
+const normalizeFoodListing = (doc, donorMap = new Map()) => {
+  if (!doc) return null
+  const plain = typeof doc.toObject === 'function' ? doc.toObject() : doc
+  const servings = plain.servingsCount ?? plain.servings ?? 20
+  const donorName =
+    plain.donorName ||
+    (plain.donor ? donorMap.get(String(plain.donor)) : null) ||
+    'ResQMeal Donor'
+
+  let deadline = plain.pickupDeadline
+  if (!deadline && plain.pickupEnd) {
+    deadline = new Date(plain.pickupEnd).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  }
+
+  return {
+    ...plain,
+    foodCategory: plain.foodCategory || mapCategoryFromFoodType(plain.foodType),
+    donorName,
+    servingsCount: servings,
+    quantity: plain.quantity || `${servings} servings`,
+    pickupLocation: plain.pickupLocation || plain.pickupAddress || 'Dhaka',
+    pickupDeadline: deadline || 'Today',
+    freshnessNote:
+      plain.freshnessNote || plain.description || 'Prepared today - Safe to share',
+    status: normalizeStatus(plain.status),
+  }
+}
 
 // Initial seed helper to populate sample listings matching the Figma design
 export const seedSampleFoodListings = async () => {
@@ -54,21 +101,48 @@ export const getAvailableFoodListings = async (req, res) => {
     const filter = {}
 
     if (status && status !== 'All') {
-      filter.status = status
+      filter.status = { $in: [status, status.toLowerCase()] }
     } else if (!status) {
-      filter.status = 'Available'
+      filter.status = { $in: ['Available', 'available'] }
     }
 
     if (category && category !== 'All food types') {
-      filter.foodCategory = category
+      if (category === 'Vegetarian') {
+        filter.$or = [{ foodCategory: 'Vegetarian' }, { foodType: 'veg' }]
+      } else if (category === 'Cooked Meal') {
+        filter.$or = [{ foodCategory: 'Cooked Meal' }, { foodType: 'non-veg' }]
+      } else {
+        filter.foodCategory = category
+      }
     }
+
+    const rawListings = await FoodListing.collection
+      .find(filter)
+      .sort({ createdAt: -1 })
+      .toArray()
+
+    const donorIds = [
+      ...new Set(rawListings.map((d) => d.donor).filter(Boolean)),
+    ]
+    const donorMap = new Map()
+    if (donorIds.length > 0) {
+      const donors = await User.find({ _id: { $in: donorIds } })
+        .select('name')
+        .lean()
+      donors.forEach((u) => donorMap.set(String(u._id), u.name))
+    }
+
+    let listings = rawListings.map((doc) => normalizeFoodListing(doc, donorMap))
 
     if (search && search.trim()) {
-      const safeRegex = { $regex: escapeRegex(search.trim()), $options: 'i' }
-      filter.$or = [{ foodName: safeRegex }, { donorName: safeRegex }]
+      const q = search.trim().toLowerCase()
+      listings = listings.filter(
+        (item) =>
+          (item.foodName || '').toLowerCase().includes(q) ||
+          (item.donorName || '').toLowerCase().includes(q) ||
+          (item.pickupLocation || '').toLowerCase().includes(q)
+      )
     }
-
-    const listings = await FoodListing.find(filter).sort({ createdAt: -1 })
 
     return res.status(200).json({
       success: true,
@@ -104,7 +178,7 @@ export const submitFoodClaim = async (req, res) => {
       })
     }
 
-    const foodItem = await FoodListing.findById(foodListingId)
+    const foodItem = await FoodListing.findById(foodListingId).lean()
     if (!foodItem) {
       return res.status(404).json({
         success: false,
@@ -112,7 +186,7 @@ export const submitFoodClaim = async (req, res) => {
       })
     }
 
-    if (foodItem.status !== 'Available') {
+    if (normalizeStatus(foodItem.status) !== 'Available') {
       return res.status(409).json({
         success: false,
         message: `This listing is already ${foodItem.status} and cannot be claimed.`,
@@ -140,7 +214,8 @@ export const submitFoodClaim = async (req, res) => {
       foodListingId: foodItem._id,
       ngoName: trimmedNgo,
       claimReference,
-      requestedServings: requestedServings || foodItem.servingsCount,
+      requestedServings:
+        requestedServings || foodItem.servingsCount || foodItem.servings || 20,
       notes: notes || 'Standard NGO relief pickup',
       status: 'Pending',
     })
@@ -172,11 +247,17 @@ export const getNgoClaims = async (req, res) => {
     const claims = await Claim.find(filter)
       .populate('foodListingId')
       .sort({ createdAt: -1 })
+      .lean()
+
+    const normalizedClaims = claims.map((c) => ({
+      ...c,
+      foodListingId: normalizeFoodListing(c.foodListingId),
+    }))
 
     return res.status(200).json({
       success: true,
-      count: claims.length,
-      data: claims,
+      count: normalizedClaims.length,
+      data: normalizedClaims,
     })
   } catch (error) {
     return res.status(500).json({
@@ -196,11 +277,17 @@ export const getDonorReviewQueue = async (req, res) => {
     const claims = await Claim.find(filter)
       .populate('foodListingId')
       .sort({ createdAt: -1 })
+      .lean()
+
+    const normalizedClaims = claims.map((c) => ({
+      ...c,
+      foodListingId: normalizeFoodListing(c.foodListingId),
+    }))
 
     return res.status(200).json({
       success: true,
-      count: claims.length,
-      data: claims,
+      count: normalizedClaims.length,
+      data: normalizedClaims,
     })
   } catch (error) {
     return res.status(500).json({
@@ -243,7 +330,7 @@ export const reviewClaim = async (req, res) => {
       })
     }
 
-    const foodItem = await FoodListing.findById(claim.foodListingId)
+    const foodItem = await FoodListing.findById(claim.foodListingId).lean()
     if (!foodItem) {
       return res.status(404).json({
         success: false,
@@ -252,7 +339,7 @@ export const reviewClaim = async (req, res) => {
     }
 
     if (status === 'Confirmed') {
-      if (foodItem.status !== 'Available') {
+      if (normalizeStatus(foodItem.status) !== 'Available') {
         return res.status(409).json({
           success: false,
           message: `Cannot confirm because listing is already ${foodItem.status}.`,
@@ -262,9 +349,12 @@ export const reviewClaim = async (req, res) => {
       claim.status = 'Confirmed'
       await claim.save()
 
-      // Move listing from Available to Claimed
-      foodItem.status = 'Claimed'
-      await foodItem.save()
+      // Move listing from Available to Claimed (preserve schema casing)
+      const nextStatus = foodItem.foodCategory ? 'Claimed' : 'claimed'
+      await FoodListing.collection.updateOne(
+        { _id: foodItem._id },
+        { $set: { status: nextStatus } }
+      )
 
       // Auto-reject any other pending claims for the same listing
       await Claim.updateMany(
@@ -327,9 +417,12 @@ export const cancelClaim = async (req, res) => {
 
     // Restore listing to Available if this claim had locked it as Claimed
     if (wasConfirmed) {
-      await FoodListing.findByIdAndUpdate(claim.foodListingId, {
-        status: 'Available',
-      })
+      const existingFood = await FoodListing.findById(claim.foodListingId).lean()
+      const restoreStatus = existingFood?.foodCategory ? 'Available' : 'available'
+      await FoodListing.collection.updateOne(
+        { _id: claim.foodListingId },
+        { $set: { status: restoreStatus } }
+      )
     }
 
     return res.status(200).json({

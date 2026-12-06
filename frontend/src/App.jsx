@@ -13,6 +13,7 @@ import DashboardLayout from './components/dashboard/DashboardLayout'
 import CommonDashboard from './pages/dashboard/CommonDashboard.jsx'
 import NgoDashboard from './pages/ngo/NgoDashboard.jsx'
 import NgoProfile from './pages/ngo/NgoProfile.jsx'
+import NearbyMap from './pages/map/NearbyMap.jsx'
 
 
 // ======================================
@@ -138,7 +139,7 @@ function App() {
         {/* Dashboard Navigation Pages */}
         <Route path="food" element={<ComingSoon />} />
 
-        <Route path="map" element={<ComingSoon />} />
+        <Route path="map" element={<NearbyMap />} />
 
         <Route path="how-it-works" element={<ComingSoon />} />
 

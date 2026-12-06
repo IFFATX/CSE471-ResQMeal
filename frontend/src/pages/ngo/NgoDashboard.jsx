@@ -1,3 +1,4 @@
+import FoodClaims from '../FoodClaims'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -162,6 +163,7 @@ function NgoDashboard() {
           </div>
         )}
       </div>
+      <FoodClaims embedded defaultTab="available" />
     </div>
   )
 }

@@ -2,6 +2,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
+const API_BASE = import.meta.env.VITE_API_URL || ''
+
 function Register() {
   const [formData, setFormData] = useState({
     name: '',
@@ -56,7 +58,7 @@ function Register() {
 
     try {
       const response = await fetch(
-        'http://localhost:5000/api/auth/register',
+        `${API_BASE}/api/auth/register`,
         {
           method: 'POST',
           headers: {

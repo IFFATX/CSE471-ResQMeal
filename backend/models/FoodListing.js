@@ -7,65 +7,85 @@ const foodListingSchema = new mongoose.Schema(
       ref: 'User',
       default: null,
     },
-
+    foodName: {
+      type: String,
+      trim: true,
+    },
+    foodCategory: {
+      type: String,
+      enum: ['Cooked Meal', 'Bakery', 'Vegetarian', 'Packaged Food', 'Produce'],
+    },
     donorName: {
       type: String,
       required: true,
       trim: true,
     },
-
     title: {
       type: String,
-      required: [true, 'Food title is required.'],
       trim: true,
     },
-
     foodType: {
       type: String,
       enum: ['veg', 'non-veg'],
-      required: true,
     },
-
     servings: {
       type: Number,
-      required: true,
       min: 1,
     },
-
+    servingsCount: {
+      type: Number,
+      min: 1,
+    },
+    quantity: {
+      type: String,
+      trim: true,
+    },
+    pickupLocation: {
+      type: String,
+      trim: true,
+    },
     pickupWindow: {
       type: String,
-      required: true,
       trim: true,
     },
-
+    pickupDeadline: {
+      type: String,
+      trim: true,
+    },
     expiryTime: {
       type: Date,
-      required: true,
     },
-
     address: {
       type: String,
-      required: true,
       trim: true,
     },
-
+    freshnessNote: {
+      type: String,
+      default: 'Prepared today - Safe to share',
+    },
     status: {
       type: String,
-      enum: ['available', 'claimed', 'picked_up', 'delivered', 'expired', 'cancelled'],
-      default: 'available',
+      enum: [
+        'available',
+        'claimed',
+        'picked_up',
+        'delivered',
+        'expired',
+        'cancelled',
+        'Available',
+        'Claimed',
+        'Completed',
+      ],
+      default: 'Available',
     },
 
-    // GeoJSON Point: coordinates MUST be [longitude, latitude]
     location: {
       type: {
         type: String,
         enum: ['Point'],
-        required: true,
-        default: 'Point',
       },
       coordinates: {
         type: [Number],
-        required: true,
         validate: {
           validator: (coords) =>
             Array.isArray(coords) &&
@@ -84,7 +104,6 @@ const foodListingSchema = new mongoose.Schema(
   }
 )
 
-// Geospatial index for fast radius queries
 foodListingSchema.index({ location: '2dsphere' })
 
 const FoodListing = mongoose.model('FoodListing', foodListingSchema)

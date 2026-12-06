@@ -1,109 +1,104 @@
-
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useTheme } from "../context/ThemeContext";
 
 function Login() {
-
-  const navigate = useNavigate()
+  const navigate = useNavigate();
+  const { setThemePreference } = useTheme();
 
   const [formData, setFormData] = useState({
-    email: '',
-    password: '',
-  })
+    email: "",
+    password: "",
+  });
 
-  const [showPassword, setShowPassword] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [message, setMessage] = useState('')
-  const [messageType, setMessageType] = useState('')
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const [messageType, setMessageType] = useState("");
 
   // Handle input changes
   const handleChange = (e) => {
-    const { name, value } = e.target
+    const { name, value } = e.target;
 
     setFormData((prev) => ({
       ...prev,
       [name]: value,
-    }))
-  }
+    }));
+  };
 
   // Handle login
   const handleSubmit = async (e) => {
-    e.preventDefault()
+    e.preventDefault();
 
-    setMessage('')
-    setMessageType('')
-    setLoading(true)
+    setMessage("");
+    setMessageType("");
+    setLoading(true);
 
     try {
+      const response = await fetch("http://localhost:5000/api/auth/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(formData),
+      });
 
-      const response = await fetch(
-        'http://localhost:5000/api/auth/login',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(formData),
-        }
-      )
-
-      const data = await response.json()
+      const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || 'Login failed.')
+        throw new Error(data.message || "Login failed.");
       }
 
       // Verify required login response
       if (!data.token || !data.user) {
-        throw new Error('Invalid login response from server.')
+        throw new Error("Invalid login response from server.");
       }
 
       // Save authentication token
-      sessionStorage.setItem('token', data.token)
+      sessionStorage.setItem("token", data.token);
 
       // Save logged-in user information
-      sessionStorage.setItem('user', JSON.stringify(data.user))
+      sessionStorage.setItem("user", JSON.stringify(data.user));
+
+      // Restore user's saved theme preference
+      const savedTheme = data.user.preferences?.theme || "light";
+      setThemePreference(savedTheme);
 
       // Redirect to common dashboard
-      navigate('/dashboard', { replace: true })
-
+      navigate("/dashboard", { replace: true });
     } catch (error) {
-
       setMessage(
-        error.message || 'Unable to connect to the server. Please try again.'
-      )
+        error.message || "Unable to connect to the server. Please try again.",
+      );
 
-      setMessageType('error')
-
+      setMessageType("error");
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
+  };
 
   return (
-
-    <div className="
+    <div
+      className="
       min-h-screen
       bg-[#F3EBDD] dark:bg-[#171D19]
       flex items-center justify-center
       px-4 py-10
       transition-colors duration-300
-    ">
-
-      <div className="
+    "
+    >
+      <div
+        className="
         bg-[#FFFCF5] dark:bg-[#202923]
         border border-[#E8DDC9] dark:border-[#3D4A40]
         shadow-xl rounded-3xl
         w-full max-w-md p-8 sm:p-10
         transition-colors duration-300
-      ">
-
+      "
+      >
         {/* Logo and Heading */}
         <div className="text-center mb-8">
-
-          <div className="text-5xl mb-3">
-            🌱
-          </div>
+          <div className="text-5xl mb-3">🌱</div>
 
           <h1 className="text-4xl font-bold text-[#237A45] dark:text-[#A5D6A7]">
             ResQMeal
@@ -116,15 +111,12 @@ function Login() {
           <p className="text-[#625E54] dark:text-[#E0E6DF] text-sm mt-1">
             Login to continue making a difference.
           </p>
-
         </div>
 
         {/* Login Form */}
         <form onSubmit={handleSubmit} className="space-y-5">
-
           {/* Email */}
           <div>
-
             <label className="block text-sm font-semibold text-[#625E54] dark:text-[#E0E6DF] mb-2">
               Email Address
             </label>
@@ -146,20 +138,17 @@ function Login() {
               "
               required
             />
-
           </div>
 
           {/* Password */}
           <div>
-
             <label className="block text-sm font-semibold text-[#625E54] dark:text-[#E0E6DF] mb-2">
               Password
             </label>
 
             <div className="relative">
-
               <input
-                type={showPassword ? 'text' : 'password'}
+                type={showPassword ? "text" : "password"}
                 name="password"
                 value={formData.password}
                 onChange={handleChange}
@@ -179,7 +168,7 @@ function Login() {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-label={showPassword ? "Hide password" : "Show password"}
                 className="
                   absolute right-4 top-1/2 -translate-y-1/2
                   text-sm font-semibold
@@ -187,23 +176,19 @@ function Login() {
                   hover:text-[#195D34]
                 "
               >
-                {showPassword ? 'Hide' : 'Show'}
+                {showPassword ? "Hide" : "Show"}
               </button>
-
             </div>
-
           </div>
 
           {/* Forgot Password */}
           <div className="text-right">
-
             <button
               type="button"
               className="text-sm text-[#237A45] dark:text-[#A5D6A7] font-medium hover:underline"
             >
               Forgot Password?
             </button>
-
           </div>
 
           {/* Error Message */}
@@ -229,41 +214,33 @@ function Login() {
               disabled:opacity-60 disabled:cursor-not-allowed
             "
           >
-            {loading ? 'Logging In...' : 'Login'}
+            {loading ? "Logging In..." : "Login"}
           </button>
-
         </form>
 
         {/* Registration Link */}
         <p className="text-center text-sm text-[#7A756A] dark:text-[#A8B5A9] mt-7">
-
-          Don't have an account?{' '}
-
+          Don't have an account?{" "}
           <Link
             to="/register"
             className="text-[#237A45] dark:text-[#A5D6A7] font-semibold hover:underline"
           >
             Register here
           </Link>
-
         </p>
 
         {/* Back to Home */}
         <div className="text-center mt-5">
-
           <Link
             to="/"
             className="text-sm text-[#8B8170] dark:text-[#A8B5A9] hover:text-[#237A45] dark:hover:text-[#A5D6A7]"
           >
             ← Back to Home
           </Link>
-
         </div>
-
       </div>
-
     </div>
-  )
+  );
 }
 
-export default Login
+export default Login;

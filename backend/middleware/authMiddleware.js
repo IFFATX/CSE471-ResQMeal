@@ -1,58 +1,52 @@
-import jwt from 'jsonwebtoken'
-import User from '../models/User.js'
+import jwt from "jsonwebtoken";
+import User from "../models/User.js";
 
-// Verify JWT token and attach user to request
+// Verify user authentication
 export const protect = async (req, res, next) => {
   try {
-    const authHeader = req.headers.authorization
+    const authHeader = req.headers.authorization;
 
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return res.status(401).json({
         success: false,
-        message: 'Not authorized. Please log in first.',
-      })
+        message: "Authentication required. Please login.",
+      });
     }
 
-    const token = authHeader.split(' ')[1]
+    const token = authHeader.split(" ")[1];
 
-    if (!token) {
-      return res.status(401).json({
-        success: false,
-        message: 'Not authorized. Token is missing.',
-      })
-    }
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET)
-    const user = await User.findById(decoded.id).select('-password')
+    const user = await User.findById(decoded.id).select("-password");
 
     if (!user) {
       return res.status(401).json({
         success: false,
-        message: 'User associated with this token no longer exists.',
-      })
+        message: "User not found. Please login again.",
+      });
     }
 
-    req.user = user
-    next()
+    req.user = user; // req.user.id, req.user._id, req.user.role all work
+
+    next();
   } catch (error) {
-    console.error('Auth Middleware Error:', error.message)
     return res.status(401).json({
       success: false,
-      message: 'Invalid or expired token. Please log in again.',
-    })
+      message: "Invalid or expired token.",
+    });
   }
-}
+};
 
-// Restrict route access to specific user roles
-export const authorizeRoles = (...allowedRoles) => {
+// Check user role
+export const authorizeRoles = (...roles) => {
   return (req, res, next) => {
-    if (!req.user || !allowedRoles.includes(req.user.role)) {
+    if (!roles.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
-        message: `Access denied. Only ${allowedRoles.join(', ')} accounts can access this resource.`,
-      })
+        message: "You are not authorized to perform this action.",
+      });
     }
 
-    next()
-  }
-}
+    next();
+  };
+};

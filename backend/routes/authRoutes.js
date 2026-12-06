@@ -1,17 +1,22 @@
-
-import express from 'express'
+import express from "express";
 
 import {
   registerUser,
   loginUser,
-} from '../controllers/authController.js'
+  updateThemePreference,
+} from "../controllers/authController.js";
 
-const router = express.Router()
+import { protect } from "../middleware/authMiddleware.js";
+
+const router = express.Router();
 
 // Registration API
-router.post('/register', registerUser)
+router.post("/register", registerUser);
 
 // Login API
-router.post('/login', loginUser)
+router.post("/login", loginUser);
 
-export default router
+// Update user theme preference API
+router.patch("/preferences/theme", protect, updateThemePreference);
+
+export default router;

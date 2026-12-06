@@ -4,6 +4,7 @@ import cors from 'cors'
 import dotenv from 'dotenv'
 import connectDB from './config/db.js'
 import authRoutes from './routes/authRoutes.js'
+import ngoRoutes from './routes/ngoRoutes.js'
 
 dotenv.config()
 
@@ -19,6 +20,9 @@ app.use(express.json())
 
 // Authentication routes
 app.use('/api/auth', authRoutes)
+
+// NGO profile routes
+app.use('/api/ngo', ngoRoutes)
 
 // Test route
 app.get('/', (req, res) => {

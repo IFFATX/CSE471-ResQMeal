@@ -11,6 +11,8 @@ import Home from './components/landing/Home'
 // Dashboard Components
 import DashboardLayout from './components/dashboard/DashboardLayout'
 import CommonDashboard from './pages/dashboard/CommonDashboard.jsx'
+import NgoDashboard from './pages/ngo/NgoDashboard.jsx'
+import NgoProfile from './pages/ngo/NgoProfile.jsx'
 
 
 // ======================================
@@ -70,6 +72,30 @@ function ComingSoon() {
 }
 
 
+function getStoredUser() {
+  try {
+    return JSON.parse(sessionStorage.getItem('user') || 'null')
+  } catch {
+    return null
+  }
+}
+
+function RoleProfileRoute() {
+  const user = getStoredUser()
+  if (user?.role === 'ngo') {
+    return <NgoProfile />
+  }
+  return <ComingSoon />
+}
+
+function RoleWorkspaceRoute() {
+  const user = getStoredUser()
+  if (user?.role === 'ngo') {
+    return <NgoDashboard />
+  }
+  return <ComingSoon />
+}
+
 // ======================================
 // APPLICATION ROUTES
 // ======================================
@@ -118,9 +144,9 @@ function App() {
 
         <Route path="impact" element={<ComingSoon />} />
 
-        <Route path="my-workspace" element={<ComingSoon />} />
+        <Route path="my-workspace" element={<RoleWorkspaceRoute />} />
 
-        <Route path="profile" element={<ComingSoon />} />
+        <Route path="profile" element={<RoleProfileRoute />} />
 
         <Route path="notifications" element={<ComingSoon />} />
 

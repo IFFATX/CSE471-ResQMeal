@@ -1,53 +1,57 @@
-
-import { Routes, Route, Link } from 'react-router-dom'
+import { Routes, Route, Link } from "react-router-dom";
 
 // Authentication Pages
-import Login from './pages/Login'
-import Register from './pages/Register'
+import Login from "./pages/Login";
+import Register from "./pages/Register";
 
 // Landing Page
-import Home from './components/landing/Home'
+import Home from "./components/landing/Home";
 
 // Dashboard Components
-import DashboardLayout from './components/dashboard/DashboardLayout'
-import CommonDashboard from './pages/dashboard/CommonDashboard.jsx'
+import DashboardLayout from "./components/dashboard/DashboardLayout";
+import CommonDashboard from "./pages/dashboard/CommonDashboard.jsx";
 
-
+// ======================================module 2
+import Deliveries from "./pages/delivery/Deliveries.jsx";
 // ======================================
 // COMING SOON PAGE
 // ======================================
 
 function ComingSoon() {
   return (
-    <div className="
+    <div
+      className="
       min-h-[60vh]
       bg-[#F3EBDD] dark:bg-[#171D19]
       transition-colors duration-300
-    ">
-
-      <div className="
+    "
+    >
+      <div
+        className="
         bg-[#FFFCF5] dark:bg-[#202923]
         border border-[#E8DDC9] dark:border-[#3D4A40]
         rounded-2xl p-8 sm:p-12
         shadow-sm
         transition-colors duration-300
-      ">
+      "
+      >
+        <div className="text-4xl mb-5">🚧</div>
 
-        <div className="text-4xl mb-5">
-          🚧
-        </div>
-
-        <h2 className="
+        <h2
+          className="
           text-2xl sm:text-3xl font-bold
           text-[#237A45] dark:text-[#A5D6A7]
-        ">
+        "
+        >
           Coming Soon
         </h2>
 
-        <p className="
+        <p
+          className="
           text-[#7A756A] dark:text-[#A8B5A9]
           mt-4 leading-relaxed
-        ">
+        "
+        >
           This feature will be developed as part of the ResQMeal modules.
         </p>
 
@@ -62,13 +66,10 @@ function ComingSoon() {
         >
           ← Back to Dashboard
         </Link>
-
       </div>
-
     </div>
-  )
+  );
 }
-
 
 // ======================================
 // APPLICATION ROUTES
@@ -77,37 +78,19 @@ function ComingSoon() {
 function App() {
   return (
     <Routes>
-
       {/* Public Pages */}
 
-      <Route
-        path="/"
-        element={<Home />}
-      />
+      <Route path="/" element={<Home />} />
 
-      <Route
-        path="/login"
-        element={<Login />}
-      />
+      <Route path="/login" element={<Login />} />
 
-      <Route
-        path="/register"
-        element={<Register />}
-      />
-
+      <Route path="/register" element={<Register />} />
 
       {/* Common Dashboard */}
 
-      <Route
-        path="/dashboard"
-        element={<DashboardLayout />}
-      >
-
+      <Route path="/dashboard" element={<DashboardLayout />}>
         {/* Main Dashboard */}
-        <Route
-          index
-          element={<CommonDashboard />}
-        />
+        <Route index element={<CommonDashboard />} />
 
         {/* Dashboard Navigation Pages */}
         <Route path="food" element={<ComingSoon />} />
@@ -119,17 +102,16 @@ function App() {
         <Route path="impact" element={<ComingSoon />} />
 
         <Route path="my-workspace" element={<ComingSoon />} />
+        <Route path="deliveries" element={<Deliveries />} />
 
         <Route path="profile" element={<ComingSoon />} />
 
         <Route path="notifications" element={<ComingSoon />} />
 
         <Route path="settings" element={<ComingSoon />} />
-
       </Route>
-
     </Routes>
-  )
+  );
 }
 
-export default App
+export default App;

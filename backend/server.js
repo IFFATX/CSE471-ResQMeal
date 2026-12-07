@@ -16,6 +16,11 @@ import ngoRoutes from './routes/ngoRoutes.js'
 import mapRoutes from './routes/mapRoutes.js'
 import { seedSampleFoodListings } from './controllers/foodClaimController.js'
 
+import foodRoutes from "./routes/foodRoutes.js";
+import impactRoutes from "./routes/impactRoutes.js";
+import verificationRoutes from "./routes/verificationRoutes.js";
+import adminRoutes from "./routes/adminRoutes.js";
+
 dotenv.config()
 
 // Use Google DNS to ensure MongoDB SRV records resolve correctly
@@ -56,6 +61,12 @@ app.use(express.json())
 // Authentication routes
 app.use('/api/auth', authRoutes)
 
+// Member 1: food listings, impact, verification and admin (Modules 1, 2, 3)
+app.use("/uploads", express.static("uploads"));
+app.use("/api/impact", impactRoutes);
+app.use("/api/verification", verificationRoutes);
+app.use("/api/admin", adminRoutes);
+
 // Dashboard routes
 app.use('/api/dashboard', dashboardRoutes)
 
@@ -71,6 +82,10 @@ app.use('/api/map', mapRoutes)
 // Volunteer Profile & Food Claim routes
 app.use('/api/volunteer', volunteerRoutes)
 app.use('/api', foodClaimRoutes)
+
+
+// Member 1 food listing routes (after foodClaimRoutes so /api/food/available goes to the claims feature)
+app.use("/api/food", foodRoutes);
 
 // Serve React frontend in production
 if (process.env.NODE_ENV === 'production') {

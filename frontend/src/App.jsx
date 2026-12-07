@@ -18,6 +18,12 @@ import DonorDashboard from './pages/donor/DonorDashboard'
 import VolunteerSetup from './pages/VolunteerSetup'
 import FoodClaims from './pages/FoodClaims'
 
+// Member 1 Pages (Module 1: food listing, Module 2: verification and admin)
+import PostFood from './pages/donor/PostFood.jsx'
+import MyListings from './pages/donor/MyListings.jsx'
+import Verification from './pages/verification/Verification.jsx'
+import AdminPanel from './pages/admin/AdminPanel.jsx'
+
 // ======================================
 // ROLE-BASED WORKSPACE ROUTER
 // ======================================
@@ -39,6 +45,9 @@ function RoleWorkspace() {
   }
   if (user?.role === 'ngo') {
     return <NgoDashboard />
+  }
+  if (user?.role === 'admin') {
+    return <AdminPanel />
   }
 
   return (
@@ -155,6 +164,12 @@ function App() {
         <Route path="impact" element={<ComingSoon />} />
         <Route path="my-workspace" element={<RoleWorkspace />} />
         <Route path="profile" element={<RoleProfileRoute />} />
+
+        {/* Member 1: Post Food, My Listings (Module 1), Verification (Module 2) */}
+        <Route path="post-food" element={<PostFood />} />
+        <Route path="my-listings" element={<MyListings />} />
+        <Route path="verification" element={<Verification />} />
+
         <Route path="notifications" element={<ComingSoon />} />
         <Route path="settings" element={<ComingSoon />} />
       </Route>

@@ -17,7 +17,6 @@ const foodListingSchema = new mongoose.Schema(
     },
     donorName: {
       type: String,
-      required: true,
       trim: true,
     },
     title: {
@@ -52,6 +51,26 @@ const foodListingSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+
+    // Module 1 (Member 1): pickup time window, photos and details
+    pickupStart: {
+      type: Date,
+    },
+    pickupEnd: {
+      type: Date,
+    },
+    photos: [{ type: String }],
+    description: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    pickupAddress: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+
     expiryTime: {
       type: Date,
     },
@@ -79,6 +98,17 @@ const foodListingSchema = new mongoose.Schema(
       default: 'Available',
     },
 
+    // Delivery details (used by the impact dashboard)
+    volunteer: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    deliveredAt: {
+      type: Date,
+      default: null,
+    },
+
     location: {
       type: {
         type: String,
@@ -86,6 +116,7 @@ const foodListingSchema = new mongoose.Schema(
       },
       coordinates: {
         type: [Number],
+        default: undefined,
         validate: {
           validator: (coords) =>
             Array.isArray(coords) &&

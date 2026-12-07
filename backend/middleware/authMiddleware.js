@@ -26,6 +26,15 @@ export const protect = async (req, res, next) => {
       });
     }
 
+    
+    // Module 2: an admin can block an account (manage access)
+    if (user.isBlocked) {
+      return res.status(403).json({
+        success: false,
+        message: "Your account has been blocked. Please contact the admin.",
+      });
+    }
+
     req.user = user; // req.user.id, req.user._id, req.user.role all work
 
     next();

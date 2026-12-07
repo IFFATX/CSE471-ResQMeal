@@ -1,4 +1,3 @@
-
 import mongoose from 'mongoose'
 
 const userSchema = new mongoose.Schema(
@@ -49,6 +48,13 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+
+    // Blocked by admin (Module 2: manage access)
+    isBlocked: {
+      type: Boolean,
+      default: false,
+    },
+
     // User preferences
     preferences: {
       theme: {

@@ -2,11 +2,30 @@ import mongoose from "mongoose";
 
 const deliverySchema = new mongoose.Schema(
   {
+    // Links to teammates' features (filled in once they are merged)
+    listing: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "FoodListing", // TODO: use the exact model name from Tithi's listing file
+      default: null,
+    },
+
+    claim: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Claim", // TODO: use the exact model name from Shaw's claim file
+      default: null,
+    },
+
     // Food information
     foodName: {
       type: String,
       required: true,
       trim: true,
+    },
+
+    foodType: {
+      type: String,
+      enum: ["veg", "non-veg"],
+      default: "veg",
     },
 
     servings: {
@@ -47,10 +66,24 @@ const deliverySchema = new mongoose.Schema(
       default: null,
     },
 
-    // Pickup information
+    // Pickup and drop-off information
     pickupAddress: {
       type: String,
       required: true,
+      trim: true,
+    },
+
+    // Area name used to match volunteers' service area, e.g. "Mohakhali"
+    pickupArea: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    dropoffAddress: {
+      type: String,
+      trim: true,
+      default: "",
     },
 
     pickupDeadline: {
@@ -65,15 +98,43 @@ const deliverySchema = new mongoose.Schema(
       default: "requested",
     },
 
-    // OTP verification
+    acceptedAt: {
+      type: Date,
+      default: null,
+    },
+
+    cancelledAt: {
+      type: Date,
+      default: null,
+    },
+
+    // OTP verification (hashes are never sent in responses)
     pickupOtpHash: {
       type: String,
       default: null,
+      select: false,
     },
 
     handoverOtpHash: {
       type: String,
       default: null,
+      select: false,
+    },
+
+    pickupOtpExpiresAt: {
+      type: Date,
+      default: null,
+    },
+
+    handoverOtpExpiresAt: {
+      type: Date,
+      default: null,
+    },
+
+    // Wrong OTP attempts for the current code
+    otpAttempts: {
+      type: Number,
+      default: 0,
     },
 
     pickupVerifiedAt: {

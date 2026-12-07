@@ -1,5 +1,4 @@
-
-import { NavLink } from 'react-router-dom'
+import { NavLink } from "react-router-dom";
 
 import {
   LayoutDashboard,
@@ -12,43 +11,52 @@ import {
   Bell,
   Settings,
   Sprout,
-  ChevronRight
-} from 'lucide-react'
+  ChevronRight,
+  Truck,
+} from "lucide-react";
 
 function Sidebar({ isOpen, closeSidebar }) {
-
   const menuItems = [
-    { name: 'Overview', path: '/dashboard', icon: LayoutDashboard },
-    { name: 'Explore Food', path: '/dashboard/food', icon: Utensils },
-    { name: 'Nearby Map', path: '/dashboard/map', icon: MapPin },
-    { name: 'How It Works', path: '/dashboard/how-it-works', icon: CircleHelp },
-    { name: 'Community Impact', path: '/dashboard/impact', icon: HeartHandshake },
-  ]
+    { name: "Overview", path: "/dashboard", icon: LayoutDashboard },
+    { name: "Explore Food", path: "/dashboard/food", icon: Utensils },
+    { name: "Nearby Map", path: "/dashboard/map", icon: MapPin },
+    { name: "How It Works", path: "/dashboard/how-it-works", icon: CircleHelp },
+    {
+      name: "Community Impact",
+      path: "/dashboard/impact",
+      icon: HeartHandshake,
+    },
+  ];
 
   const accountItems = [
-    { name: 'My Workspace', path: '/dashboard/my-workspace', icon: BriefcaseBusiness },
-    { name: 'My Profile', path: '/dashboard/profile', icon: UserRound },
-    { name: 'Notifications', path: '/dashboard/notifications', icon: Bell },
-    { name: 'Settings', path: '/dashboard/settings', icon: Settings },
-  ]
+    {
+      name: "My Workspace",
+      path: "/dashboard/my-workspace",
+      icon: BriefcaseBusiness,
+    },
+    { name: "Deliveries", path: "/dashboard/deliveries", icon: Truck },
+    { name: "My Profile", path: "/dashboard/profile", icon: UserRound },
+    { name: "Notifications", path: "/dashboard/notifications", icon: Bell },
+    { name: "Settings", path: "/dashboard/settings", icon: Settings },
+  ];
 
   const renderMenu = (items) =>
     items.map((item) => {
-      const Icon = item.icon
+      const Icon = item.icon;
 
       return (
         <NavLink
           key={item.path}
           to={item.path}
-          end={item.path === '/dashboard'}
+          end={item.path === "/dashboard"}
           onClick={closeSidebar}
           className={({ isActive }) =>
             `group flex items-center gap-3 px-4 py-3 rounded-xl
             font-medium text-sm transition-all duration-200
             ${
               isActive
-                ? 'bg-[#237A45] text-white shadow-md'
-                : 'text-[#625E54] dark:text-[#A8B5A9] hover:bg-[#F3EBDD] dark:hover:bg-[#293A30] hover:text-[#237A45] dark:hover:text-[#A5D6A7]'
+                ? "bg-[#237A45] text-white shadow-md"
+                : "text-[#625E54] dark:text-[#A8B5A9] hover:bg-[#F3EBDD] dark:hover:bg-[#293A30] hover:text-[#237A45] dark:hover:text-[#A5D6A7]"
             }`
           }
         >
@@ -61,22 +69,16 @@ function Sidebar({ isOpen, closeSidebar }) {
                 aria-hidden="true"
               />
 
-              <span className="flex-1">
-                {item.name}
-              </span>
+              <span className="flex-1">{item.name}</span>
 
               {isActive && (
-                <ChevronRight
-                  size={16}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
+                <ChevronRight size={16} strokeWidth={2} aria-hidden="true" />
               )}
             </>
           )}
         </NavLink>
-      )
-    })
+      );
+    });
 
   return (
     <>
@@ -96,105 +98,108 @@ function Sidebar({ isOpen, closeSidebar }) {
           border-r border-[#E8DDC9] dark:border-[#3D4A40]
           flex flex-col
           transition-transform duration-300
-          ${isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
+          ${isOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}
         `}
       >
-
         {/* Logo */}
-        <div className="
+        <div
+          className="
           px-7 py-7
           border-b border-[#E8DDC9] dark:border-[#3D4A40]
-        ">
-
+        "
+        >
           <div className="flex items-center gap-2">
-
             <Sprout
               size={29}
               strokeWidth={2}
               className="text-[#237A45] dark:text-[#A5D6A7]"
             />
 
-            <h1 className="
+            <h1
+              className="
               text-2xl font-extrabold tracking-tight
               text-[#237A45] dark:text-[#A5D6A7]
-            ">
+            "
+            >
               ResQMeal
             </h1>
-
           </div>
 
-          <p className="
+          <p
+            className="
             text-xs font-medium
             text-[#7A756A] dark:text-[#A8B5A9]
             mt-2
-          ">
+          "
+          >
             Smart Surplus Food Rescue Network
           </p>
-
         </div>
 
-
         {/* Main Navigation */}
-        <nav className="
+        <nav
+          className="
           flex-1 overflow-y-auto
           px-4 py-6 space-y-2
-        ">
-
-          <p className="
+        "
+        >
+          <p
+            className="
             text-[11px] font-bold tracking-widest
             text-[#A49A87] dark:text-[#758579]
             uppercase px-3 mb-4
-          ">
+          "
+          >
             Main Menu
           </p>
 
           {renderMenu(menuItems)}
 
-
           {/* Account Navigation */}
           <div className="pt-7">
-
-            <p className="
+            <p
+              className="
               text-[11px] font-bold tracking-widest
               text-[#A49A87] dark:text-[#758579]
               uppercase px-3 mb-4
-            ">
+            "
+            >
               My Account
             </p>
 
             {renderMenu(accountItems)}
-
           </div>
-
         </nav>
 
-
         {/* Footer */}
-        <div className="
+        <div
+          className="
           p-5
           border-t border-[#E8DDC9] dark:border-[#3D4A40]
-        ">
-
-          <p className="
+        "
+        >
+          <p
+            className="
             text-xs font-medium
             text-[#A49A87] dark:text-[#758579]
             text-center
-          ">
+          "
+          >
             ResQMeal © 2026
           </p>
 
-          <p className="
+          <p
+            className="
             text-xs text-[#A49A87] dark:text-[#758579]
             text-center mt-1
-          ">
+          "
+          >
             Food for everyone. Waste for no one.
           </p>
-
         </div>
-
       </aside>
     </>
-  )
+  );
 }
 
-export default Sidebar
+export default Sidebar;

@@ -1,28 +1,30 @@
-import { Routes, Route, Link } from 'react-router-dom'
+import { Routes, Route, Link } from "react-router-dom";
+///member 4
+import Deliveries from "./pages/delivery/Deliveries.jsx";
 
 // Authentication Pages
-import Login from './pages/Login'
-import Register from './pages/Register'
+import Login from "./pages/Login";
+import Register from "./pages/Register";
 
 // Landing Page
-import Home from './components/landing/Home'
+import Home from "./components/landing/Home";
 
 // Dashboard Components
-import DashboardLayout from './components/dashboard/DashboardLayout'
-import CommonDashboard from './pages/dashboard/CommonDashboard.jsx'
-import NgoDashboard from './pages/ngo/NgoDashboard.jsx'
-import NgoProfile from './pages/ngo/NgoProfile.jsx'
-import NearbyMap from './pages/map/NearbyMap.jsx'
-import VolunteerDashboard from './pages/volunteer/VolunteerDashboard'
-import DonorDashboard from './pages/donor/DonorDashboard'
-import VolunteerSetup from './pages/VolunteerSetup'
-import FoodClaims from './pages/FoodClaims'
+import DashboardLayout from "./components/dashboard/DashboardLayout";
+import CommonDashboard from "./pages/dashboard/CommonDashboard.jsx";
+import NgoDashboard from "./pages/ngo/NgoDashboard.jsx";
+import NgoProfile from "./pages/ngo/NgoProfile.jsx";
+import NearbyMap from "./pages/map/NearbyMap.jsx";
+import VolunteerDashboard from "./pages/volunteer/VolunteerDashboard";
+import DonorDashboard from "./pages/donor/DonorDashboard";
+import VolunteerSetup from "./pages/VolunteerSetup";
+import FoodClaims from "./pages/FoodClaims";
 
 // Member 1 Pages (Module 1: food listing, Module 2: verification and admin)
-import PostFood from './pages/donor/PostFood.jsx'
-import MyListings from './pages/donor/MyListings.jsx'
-import Verification from './pages/verification/Verification.jsx'
-import AdminPanel from './pages/admin/AdminPanel.jsx'
+import PostFood from "./pages/donor/PostFood.jsx";
+import MyListings from "./pages/donor/MyListings.jsx";
+import Verification from "./pages/verification/Verification.jsx";
+import AdminPanel from "./pages/admin/AdminPanel.jsx";
 
 // ======================================
 // ROLE-BASED WORKSPACE ROUTER
@@ -31,23 +33,23 @@ import AdminPanel from './pages/admin/AdminPanel.jsx'
 function RoleWorkspace() {
   const user = (() => {
     try {
-      return JSON.parse(sessionStorage.getItem('user') || 'null')
+      return JSON.parse(sessionStorage.getItem("user") || "null");
     } catch {
-      return null
+      return null;
     }
-  })()
+  })();
 
-  if (user?.role === 'volunteer') {
-    return <VolunteerDashboard />
+  if (user?.role === "volunteer") {
+    return <VolunteerDashboard />;
   }
-  if (user?.role === 'donor') {
-    return <DonorDashboard />
+  if (user?.role === "donor") {
+    return <DonorDashboard />;
   }
-  if (user?.role === 'ngo') {
-    return <NgoDashboard />
+  if (user?.role === "ngo") {
+    return <NgoDashboard />;
   }
-  if (user?.role === 'admin') {
-    return <AdminPanel />
+  if (user?.role === "admin") {
+    return <AdminPanel />;
   }
 
   return (
@@ -68,7 +70,8 @@ function RoleWorkspace() {
               Volunteer Profile Setup →
             </h3>
             <p className="text-xs text-[#7A756A] dark:text-[#A8B5A9] mt-1">
-              Service area, vehicle type (Cycle, Bike, Van), and availability toggle.
+              Service area, vehicle type (Cycle, Bike, Van), and availability
+              toggle.
             </p>
           </Link>
           <Link
@@ -79,16 +82,16 @@ function RoleWorkspace() {
               NGO Food Claims &amp; Donor Review →
             </h3>
             <p className="text-xs text-[#7A756A] dark:text-[#A8B5A9] mt-1">
-              Claim available food, confirm/reject as Donor, and cancel active claims.
+              Claim available food, confirm/reject as Donor, and cancel active
+              claims.
             </p>
           </Link>
         </div>
       </div>
     </div>
-  )
+  );
 }
 
-// ======================================
 // COMING SOON PAGE
 // ======================================
 
@@ -114,29 +117,29 @@ function ComingSoon() {
         </Link>
       </div>
     </div>
-  )
+  );
 }
 
 function getStoredUser() {
   try {
-    return JSON.parse(sessionStorage.getItem('user') || 'null')
+    return JSON.parse(sessionStorage.getItem("user") || "null");
   } catch {
-    return null
+    return null;
   }
 }
 
 function RoleProfileRoute() {
-  const user = getStoredUser()
-  if (user?.role === 'ngo') {
-    return <NgoProfile />
+  const user = getStoredUser();
+  if (user?.role === "ngo") {
+    return <NgoProfile />;
   }
-  if (user?.role === 'volunteer') {
-    return <VolunteerDashboard />
+  if (user?.role === "volunteer") {
+    return <VolunteerDashboard />;
   }
-  if (user?.role === 'donor') {
-    return <DonorDashboard />
+  if (user?.role === "donor") {
+    return <DonorDashboard />;
   }
-  return <ComingSoon />
+  return <ComingSoon />;
 }
 
 // ======================================
@@ -163,6 +166,7 @@ function App() {
         <Route path="how-it-works" element={<ComingSoon />} />
         <Route path="impact" element={<ComingSoon />} />
         <Route path="my-workspace" element={<RoleWorkspace />} />
+        <Route path="deliveries" element={<Deliveries />} />
         <Route path="profile" element={<RoleProfileRoute />} />
 
         {/* Member 1: Post Food, My Listings (Module 1), Verification (Module 2) */}
@@ -174,7 +178,7 @@ function App() {
         <Route path="settings" element={<ComingSoon />} />
       </Route>
     </Routes>
-  )
+  );
 }
 
-export default App
+export default App;

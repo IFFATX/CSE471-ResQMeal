@@ -1,84 +1,200 @@
-// Links between the delivery feature (Member-4) and teammates' features.
-//
-// Right now these are placeholders, so the delivery feature works on its own.
-// When Tithi's food listing and Shaw's claims / volunteer profile are merged,
-// fill in the TODO parts in THIS file only. The controller doesn't need to change.
+// Links between the delivery feature (Module 2, Member-4) and the team's features:
+// Member-1's food listings, and Member-3's claims and volunteer profiles.
 
-// TODO: uncomment and fix the paths/names once their files are in the project
-// import FoodListing from "../models/FoodListing.js";
-// import Claim from "../models/Claim.js";
-// import VolunteerProfile from "../models/VolunteerProfile.js";
+import mongoose from "mongoose";
+import FoodListing from "../models/FoodListing.js";
+import Claim from "../models/Claim.js";
+import VolunteerProfile from "../models/VolunteerProfile.js";
+import User from "../models/User.js";
+import Delivery from "../models/Delivery.js";
 
-// Listing status values used when the delivery moves forward.
-// TODO: match these to the status values in Tithi's listing model.
+// Listing status values used when the delivery moves forward
 export const LISTING_STATUS = {
   pickedUp: "picked_up",
   delivered: "delivered",
 };
 
-// 1. Volunteer availability and service area (Shaw's volunteer profile)
+// A claim that already has one of these deliveries can't be sent again
+const USED_STATUSES = ["requested", "assigned", "picked_up", "delivered"];
+
+const escapeRegex = (text) => {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
+
+// Claims store the NGO by name, so compare names without case or extra spaces
+const ngoNameMatch = (name) => {
+  return new RegExp(`^\\s*${escapeRegex(String(name || "").trim())}\\s*$`, "i");
+};
+
+// The listing's pickup deadline as a date, if it has one
+const listingDeadline = (listing) => {
+  return listing.pickupEnd || listing.expiryTime || null;
+};
+
+// "Dhanmondi - 1.2 km" → "Dhanmondi" (listings from the claims showcase use this format)
+const areaFromListing = (listing) => {
+  if (!listing.pickupLocation) return "";
+  return String(listing.pickupLocation).split(" - ")[0].trim();
+};
+
+// 1. Volunteer availability and service area (Member-3's volunteer profile)
 export const getVolunteerStatus = async (userId) => {
-  // TODO (after Shaw's merge):
-  // const profile = await VolunteerProfile.findOne({ user: userId });
-  // if (!profile) {
-  //   return { hasProfile: false, isAvailable: false, serviceArea: null };
-  // }
-  // return {
-  //   hasProfile: true,
-  //   isAvailable: profile.isAvailable,
-  //   serviceArea: profile.serviceArea,
-  // };
+  const profile = await VolunteerProfile.findOne({
+    userId: String(userId),
+  }).sort({ updatedAt: -1 });
 
-  // Placeholder: every volunteer is available, with no fixed service area
-  return { hasProfile: true, isAvailable: true, serviceArea: null };
+  if (!profile) {
+    return { hasProfile: false, isAvailable: false, serviceArea: null };
+  }
+
+  return {
+    hasProfile: true,
+    isAvailable: profile.isAvailable !== false,
+    serviceArea: profile.serviceArea,
+  };
 };
 
-// 2. Check that an NGO's claim can be sent for pickup (Shaw's claims)
-// Returns { ok, message, listing }
-export const getClaimForPickup = async (claimId, ngoId) => {
-  // TODO (after Shaw's merge):
-  // const claim = await Claim.findOne({
-  //   _id: claimId,
-  //   ngo: ngoId,
-  //   status: "confirmed",
-  // }).populate("listing");
-  // if (!claim) {
-  //   return {
-  //     ok: false,
-  //     message: "Only your own confirmed claims can be sent for pickup.",
-  //     listing: null,
-  //   };
-  // }
-  // return { ok: true, message: "", listing: claim.listing };
+// Delivery filter for a volunteer's service area.
+// "Dhanmondi" matches a pickup area or address that contains "Dhanmondi".
+export const serviceAreaFilter = (serviceArea) => {
+  const area = String(serviceArea || "")
+    .split(",")[0]
+    .trim();
+  if (!area) return {};
 
-  // Placeholder: accept any claim ID, no listing details yet
-  return { ok: true, message: "", listing: null };
+  const contains = new RegExp(escapeRegex(area), "i");
+  return { $or: [{ pickupArea: contains }, { pickupAddress: contains }] };
 };
 
-// 3. Copy food details from a listing into a new delivery (Tithi's listing)
-// Returns an object of Delivery fields, or {} when there is no listing yet
-export const listingToDeliveryFields = (listing) => {
-  if (!listing) return {};
+// Short summary of a claim and its listing, for the NGO's "ready for pickup" list
+const claimSummary = (claim, donorNames) => {
+  const listing = claim.foodListingId;
 
-  // TODO (after Tithi's merge): map her field names to ours, for example:
-  // return {
-  //   listing: listing._id,
-  //   donor: listing.donor,
-  //   foodName: listing.title,
-  //   foodType: listing.foodType,
-  //   servings: listing.servings,
-  //   quantityKg: listing.quantityKg,
-  //   pickupAddress: listing.pickupAddress,
-  //   pickupArea: listing.area,
-  //   pickupDeadline: listing.pickupWindowEnd,
-  // };
-  return {};
+  return {
+    claimId: claim._id,
+    claimReference: claim.claimReference,
+    listingId: listing._id,
+    foodName: listing.foodName || listing.title || "Food donation",
+    foodType:
+      listing.foodType ||
+      (listing.foodCategory === "Cooked Meal" ? "non-veg" : "veg"),
+    servings:
+      claim.requestedServings || listing.servingsCount || listing.servings || 1,
+    donorName:
+      (listing.donor && donorNames.get(String(listing.donor))) ||
+      listing.donorName ||
+      "Donor",
+    donorLinked: Boolean(listing.donor),
+    pickupAddress:
+      listing.pickupAddress || listing.pickupLocation || listing.address || "",
+    suggestedArea: areaFromListing(listing),
+    pickupDeadline: listingDeadline(listing),
+    pickupWindowText: listing.pickupDeadline || listing.pickupWindow || "",
+  };
 };
 
-// 4. Update the listing's status when the delivery moves forward (Tithi's listing)
-export const setListingStatus = async (listingId, status) => {
+// 2. The NGO's confirmed claims that don't have a pickup yet (Member-3's claims)
+export const getReadyClaims = async (ngoUser) => {
+  const claims = await Claim.find({
+    status: "Confirmed",
+    ngoName: ngoNameMatch(ngoUser.name),
+  })
+    .populate("foodListingId")
+    .sort({ createdAt: -1 });
+
+  const withListing = claims.filter((claim) => claim.foodListingId);
+
+  const used = await Delivery.find({
+    claim: { $in: withListing.map((claim) => claim._id) },
+    status: { $in: USED_STATUSES },
+  }).select("claim");
+  const usedIds = new Set(used.map((delivery) => String(delivery.claim)));
+
+  const donorIds = withListing
+    .map((claim) => claim.foodListingId.donor)
+    .filter(Boolean);
+  const donors = await User.find({ _id: { $in: donorIds } }).select("name");
+  const donorNames = new Map(
+    donors.map((donor) => [String(donor._id), donor.name]),
+  );
+
+  return withListing
+    .filter((claim) => !usedIds.has(String(claim._id)))
+    .map((claim) => claimSummary(claim, donorNames));
+};
+
+// 3. Check that a claim can be sent for pickup by this NGO
+// Returns { ok, status, message, claim, listing }
+export const getClaimForPickup = async (claimId, ngoUser) => {
+  const claim = await Claim.findById(claimId).populate("foodListingId");
+
+  if (!claim) {
+    return { ok: false, status: 404, message: "Claim not found." };
+  }
+
+  if (!ngoNameMatch(ngoUser.name).test(claim.ngoName)) {
+    return {
+      ok: false,
+      status: 403,
+      message: "This claim belongs to another NGO.",
+    };
+  }
+
+  if (claim.status !== "Confirmed") {
+    return {
+      ok: false,
+      status: 400,
+      message:
+        "Only confirmed claims can be sent for pickup. Wait for the donor to confirm.",
+    };
+  }
+
+  const listing = claim.foodListingId;
+
+  if (!listing) {
+    return {
+      ok: false,
+      status: 404,
+      message: "The food listing for this claim no longer exists.",
+    };
+  }
+
+  if (!listing.donor) {
+    return {
+      ok: false,
+      status: 400,
+      message:
+        "This listing isn't linked to a donor account, so the donor can't confirm the pickup.",
+    };
+  }
+
+  return { ok: true, claim, listing };
+};
+
+// 4. Delivery details taken from the claim and its listing
+export const claimToDeliveryFields = (claim, listing) => {
+  return {
+    listing: listing._id,
+    claim: claim._id,
+    donor: listing.donor,
+    foodName: listing.foodName || listing.title || "Food donation",
+    foodType:
+      listing.foodType ||
+      (listing.foodCategory === "Cooked Meal" ? "non-veg" : "veg"),
+    servings:
+      claim.requestedServings || listing.servingsCount || listing.servings || 1,
+    pickupAddress:
+      listing.pickupAddress || listing.pickupLocation || listing.address || "",
+    pickupDeadline: listingDeadline(listing),
+  };
+};
+
+// 5. Update the food listing when the delivery moves forward (Member-1's listing)
+export const updateListing = async (listingId, fields) => {
   if (!listingId) return;
 
-  // TODO (after Tithi's merge):
-  // await FoodListing.findByIdAndUpdate(listingId, { status });
+  await FoodListing.collection.updateOne(
+    { _id: new mongoose.Types.ObjectId(String(listingId)) },
+    { $set: fields },
+  );
 };

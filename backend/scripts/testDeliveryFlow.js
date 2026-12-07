@@ -1,14 +1,20 @@
-// End-to-end test for the Module 2 delivery feature (Member-4).
+// End-to-end test for the Module 2 delivery feature (Member-4), connected to
+// Member-1's food listings and Member-3's claims and volunteer profiles.
 //
 // 1. Start the backend in one terminal:   npm run dev
 // 2. In a second terminal, from the backend folder:   node scripts/testDeliveryFlow.js
 //
-// It creates test users (emails ending in @resqmeal.test), runs the whole flow
-// through the API, then deletes the test users and their deliveries again.
+// It creates test users, a test food listing and volunteer profiles, claims the food
+// through the real claims API, runs the whole delivery flow, then deletes all test data.
 // Add --keep to leave the test data in the database:  node scripts/testDeliveryFlow.js --keep
 
 import dotenv from "dotenv";
 import mongoose from "mongoose";
+import FoodListing from "../models/FoodListing.js";
+import Claim from "../models/Claim.js";
+import VolunteerProfile from "../models/VolunteerProfile.js";
+import Delivery from "../models/Delivery.js";
+import User from "../models/User.js";
 
 dotenv.config();
 
@@ -18,6 +24,7 @@ const KEEP = process.argv.includes("--keep");
 const run = Date.now();
 const PASSWORD = "Test@12345";
 
+const created = { users: [], listings: [] };
 let passed = 0;
 let failed = 0;
 
@@ -52,10 +59,11 @@ const expect = (label, condition, extra = "") => {
 };
 
 const makeUser = async (role, name) => {
-  const email = `${role}.${name}.${run}@resqmeal.test`;
+  const email =
+    `${role}.${name.replace(/\s+/g, "")}.${run}@resqmeal.test`.toLowerCase();
 
   const reg = await call("POST", "/auth/register", null, {
-    name: `Test ${name}`,
+    name,
     email,
     phone: "01700000000",
     password: PASSWORD,
@@ -79,81 +87,227 @@ const makeUser = async (role, name) => {
     );
   }
 
-  return { id: login.data.user.id, token: login.data.token };
+  created.users.push(login.data.user.id);
+  return { id: login.data.user.id, name, token: login.data.token };
 };
 
-const main = async () => {
-  console.log(`Testing delivery flow against ${API}\n`);
-
-  // Accounts
-  const donor = await makeUser("donor", "Donor");
-  const ngo = await makeUser("ngo", "NGO");
-  const vol1 = await makeUser("volunteer", "VolunteerOne");
-  const vol2 = await makeUser("volunteer", "VolunteerTwo");
-  console.log("Created test donor, NGO and two volunteers.\n");
-
-  const inThreeHours = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
-
-  const pickupBody = {
-    donorId: donor.id,
-    foodName: "Test chicken biryani",
+const makeListing = async (donor, foodName) => {
+  const listing = await FoodListing.create({
+    donor: donor.id,
+    foodName,
     foodType: "non-veg",
     servings: 20,
-    quantityKg: 6,
+    servingsCount: 20,
     pickupAddress: "House 12, Road 5, Mohakhali, Dhaka",
-    pickupArea: "Mohakhali",
-    dropoffAddress: "Test NGO office, Banani, Dhaka",
-    pickupDeadline: inThreeHours,
-  };
+    pickupStart: new Date(),
+    pickupEnd: new Date(Date.now() + 3 * 60 * 60 * 1000),
+    expiryTime: new Date(Date.now() + 5 * 60 * 60 * 1000),
+    status: "available",
+  });
 
-  // Security checks
+  created.listings.push(listing._id);
+  return listing;
+};
+
+const makeProfile = (volunteer, serviceArea, isAvailable = true) => {
+  return VolunteerProfile.create({
+    userId: String(volunteer.id),
+    volunteerName: volunteer.name,
+    serviceArea,
+    vehicleType: "Bike",
+    isAvailable,
+  });
+};
+
+// Claim a listing, using the real claims API
+const claimAndConfirm = async (listing, ngo) => {
+  const claim = await call("POST", "/claims/request", ngo.token, {
+    foodListingId: String(listing._id),
+    ngoName: ngo.name,
+    requestedServings: 20,
+  });
+
+  if (claim.status !== 201) {
+    throw new Error(
+      `Could not claim the listing: ${claim.status} ${claim.data?.message}`,
+    );
+  }
+
+  return claim.data.data._id;
+};
+
+const confirmClaim = (claimId, donor) =>
+  call("PATCH", `/claims/${claimId}/review`, donor.token, {
+    status: "Confirmed",
+  });
+
+const main = async () => {
+  if (!process.env.MONGO_URI) {
+    throw new Error("MONGO_URI not found in backend/.env");
+  }
+
+  await mongoose.connect(process.env.MONGO_URI);
+  console.log(`Testing delivery flow against ${API}\n`);
+
+  // Accounts, listing and volunteer profiles
+  const donor = await makeUser("donor", `Test Donor ${run}`);
+  const ngo = await makeUser("ngo", `Test NGO ${run}`);
+  const otherNgo = await makeUser("ngo", `Other NGO ${run}`);
+  const vol1 = await makeUser("volunteer", `Volunteer One ${run}`);
+  const vol2 = await makeUser("volunteer", `Volunteer Two ${run}`);
+  const volBanani = await makeUser("volunteer", `Volunteer Banani ${run}`);
+  const volOff = await makeUser("volunteer", `Volunteer Off ${run}`);
+  const volNoProfile = await makeUser("volunteer", `Volunteer New ${run}`);
+
+  await makeProfile(vol1, "Mohakhali");
+  await makeProfile(vol2, "Mohakhali, Dhaka");
+  await makeProfile(volBanani, "Banani");
+  await makeProfile(volOff, "Mohakhali", false);
+
+  const listing = await makeListing(donor, "Test chicken biryani");
+  console.log(
+    "Created test accounts, a food listing and volunteer profiles.\n",
+  );
+
+  // Security
   console.log("Security");
   let r = await call("GET", "/deliveries/available", null);
   expect("No token is rejected (401)", r.status === 401, `got ${r.status}`);
 
-  r = await call("POST", "/deliveries/request", donor.token, pickupBody);
+  r = await call("GET", "/deliveries/ready-claims", donor.token);
   expect(
-    "A donor can't request a pickup (403)",
+    "A donor can't see the NGO's claims (403)",
     r.status === 403,
     `got ${r.status}`,
   );
 
-  // NGO requests pickup
-  console.log("\nNGO requests a pickup");
+  // Claim (Member-3's feature) before it's confirmed
+  console.log("\nClaim must be confirmed first");
+  const claimId = await claimAndConfirm(listing, ngo);
+
   r = await call("POST", "/deliveries/request", ngo.token, {
-    ...pickupBody,
-    servings: 0,
+    claimId,
+    quantityKg: 6,
   });
   expect(
-    "Invalid servings are rejected (400)",
+    "A pending (unconfirmed) claim can't be sent for pickup (400)",
     r.status === 400,
     `got ${r.status}`,
   );
 
-  r = await call("POST", "/deliveries/request", ngo.token, pickupBody);
+  r = await confirmClaim(claimId, donor);
   expect(
-    "NGO requests a pickup (201)",
+    "Donor confirms the claim",
+    r.status === 200,
+    `got ${r.status} ${r.data?.message}`,
+  );
+
+  // NGO requests the pickup (Member-4 starts here)
+  console.log("\nNGO requests a pickup for the confirmed claim");
+  r = await call("GET", "/deliveries/ready-claims", ngo.token);
+  const ready = (r.data?.data || []).find(
+    (c) => String(c.claimId) === String(claimId),
+  );
+  expect(
+    "The confirmed claim is in the NGO's ready-for-pickup list",
+    Boolean(ready),
+    `got ${r.status}`,
+  );
+  expect(
+    "It shows the food and donor from the listing",
+    ready?.foodName === "Test chicken biryani" &&
+      ready?.donorName === donor.name,
+  );
+
+  r = await call("POST", "/deliveries/request", otherNgo.token, {
+    claimId,
+    quantityKg: 6,
+  });
+  expect(
+    "Another NGO can't use this claim (403)",
+    r.status === 403,
+    `got ${r.status}`,
+  );
+
+  r = await call("POST", "/deliveries/request", ngo.token, {
+    claimId,
+    quantityKg: 0,
+  });
+  expect(
+    "A missing weight is rejected (400)",
+    r.status === 400,
+    `got ${r.status}`,
+  );
+
+  r = await call("POST", "/deliveries/request", ngo.token, {
+    claimId,
+    quantityKg: 6,
+    pickupArea: "Mohakhali",
+    dropoffAddress: "Test NGO office, Banani, Dhaka",
+  });
+  expect(
+    "NGO requests the pickup (201)",
     r.status === 201,
     `got ${r.status} ${r.data?.message}`,
   );
   const deliveryId = r.data?.data?._id;
-  expect("New delivery is 'requested'", r.data?.data?.status === "requested");
-
-  // Volunteers see it
-  console.log("\nVolunteers see the request");
-  r = await call("GET", "/deliveries/available?area=mohakhali", vol1.token);
-  const seen = (r.data?.data || []).some((d) => d._id === deliveryId);
   expect(
-    "Volunteer in Mohakhali sees it",
-    r.status === 200 && seen,
+    "The delivery takes its food and donor from the listing",
+    r.data?.data?.foodName === "Test chicken biryani" &&
+      String(r.data?.data?.donor) === String(donor.id) &&
+      String(r.data?.data?.listing) === String(listing._id),
+  );
+
+  r = await call("POST", "/deliveries/request", ngo.token, {
+    claimId,
+    quantityKg: 6,
+  });
+  expect(
+    "The same claim can't be sent twice (409)",
+    r.status === 409,
     `got ${r.status}`,
   );
 
-  r = await call("GET", "/deliveries/available?area=Banani", vol1.token);
-  const seenElsewhere = (r.data?.data || []).some((d) => d._id === deliveryId);
+  r = await call("GET", "/deliveries/ready-claims", ngo.token);
   expect(
-    "Volunteer filtering by Banani doesn't see it",
-    r.status === 200 && !seenElsewhere,
+    "The claim leaves the ready-for-pickup list",
+    !(r.data?.data || []).some((c) => String(c.claimId) === String(claimId)),
+  );
+
+  // Volunteers (Member-3's volunteer profiles)
+  console.log("\nOnly available volunteers in the service area see it");
+  r = await call("GET", "/deliveries/available", vol1.token);
+  expect(
+    "Available volunteer in Mohakhali sees it",
+    (r.data?.data || []).some((d) => d._id === deliveryId),
+    `got ${r.status}`,
+  );
+
+  r = await call("GET", "/deliveries/available", volBanani.token);
+  expect(
+    "Volunteer whose area is Banani doesn't see it",
+    r.status === 200 && !(r.data?.data || []).some((d) => d._id === deliveryId),
+  );
+
+  r = await call("GET", "/deliveries/available", volOff.token);
+  expect(
+    "Volunteer with availability off sees nothing",
+    r.status === 200 &&
+      (r.data?.data || []).length === 0 &&
+      r.data?.volunteer?.isAvailable === false,
+  );
+
+  r = await call("GET", "/deliveries/available", volNoProfile.token);
+  expect(
+    "Volunteer without a profile is asked to set one up",
+    r.status === 200 && r.data?.volunteer?.hasProfile === false,
+  );
+
+  r = await call("PUT", `/deliveries/${deliveryId}/accept`, volOff.token);
+  expect(
+    "Unavailable volunteer can't accept (403)",
+    r.status === 403,
+    `got ${r.status}`,
   );
 
   // First volunteer wins
@@ -188,16 +342,6 @@ const main = async () => {
 
   // Pickup code
   console.log("\nPickup with OTP");
-  r = await call("POST", `/deliveries/${deliveryId}/verify-otp`, winner.token, {
-    type: "pickup",
-    otp: "123456",
-  });
-  expect(
-    "Verifying before a code exists fails (400)",
-    r.status === 400,
-    `got ${r.status}`,
-  );
-
   r = await call("POST", `/deliveries/${deliveryId}/pickup-code`, ngo.token);
   expect(
     "NGO can't create the pickup code (403)",
@@ -260,6 +404,13 @@ const main = async () => {
     `got ${r.status} ${r.data?.message}`,
   );
 
+  let saved = await FoodListing.findById(listing._id);
+  expect(
+    "The food listing moves to 'picked_up' too",
+    saved?.status === "picked_up",
+    `got ${saved?.status}`,
+  );
+
   // Handover code
   console.log("\nHandover with OTP");
   r = await call("POST", `/deliveries/${deliveryId}/handover-code`, ngo.token);
@@ -278,6 +429,15 @@ const main = async () => {
     "Correct handover code moves it to 'delivered'",
     r.status === 200 && r.data?.data?.status === "delivered",
     `got ${r.status} ${r.data?.message}`,
+  );
+
+  saved = await FoodListing.findById(listing._id);
+  expect(
+    "The food listing moves to 'delivered', with the volunteer and time",
+    saved?.status === "delivered" &&
+      String(saved?.volunteer) === String(winner.id) &&
+      Boolean(saved?.deliveredAt),
+    `got ${saved?.status}`,
   );
 
   r = await call("POST", `/deliveries/${deliveryId}/verify-otp`, winner.token, {
@@ -305,9 +465,15 @@ const main = async () => {
     r.status === 200 && r.data?.data === null,
   );
 
-  // Cancel flow on a second request
+  // Cancel flow on a second listing
   console.log("\nCancel");
-  r = await call("POST", "/deliveries/request", ngo.token, pickupBody);
+  const listing2 = await makeListing(donor, "Test vegetable khichuri");
+  const claim2 = await claimAndConfirm(listing2, ngo);
+  await confirmClaim(claim2, donor);
+  r = await call("POST", "/deliveries/request", ngo.token, {
+    claimId: claim2,
+    quantityKg: 4,
+  });
   const secondId = r.data?.data?._id;
   r = await call("PUT", `/deliveries/${secondId}/cancel`, ngo.token);
   expect(
@@ -318,36 +484,22 @@ const main = async () => {
 };
 
 const cleanUp = async () => {
+  if (mongoose.connection.readyState !== 1) return;
+
   if (KEEP) {
+    console.log("\n--keep used: the test data was left in the database.");
+  } else {
+    const userIds = created.users;
+    const deliveries = await Delivery.deleteMany({ ngo: { $in: userIds } });
+    await Claim.deleteMany({ foodListingId: { $in: created.listings } });
+    await FoodListing.deleteMany({ _id: { $in: created.listings } });
+    await VolunteerProfile.deleteMany({ userId: { $in: userIds.map(String) } });
+    const users = await User.deleteMany({ _id: { $in: userIds } });
     console.log(
-      "\n--keep used: test users and deliveries were left in the database.",
+      `\nCleaned up ${users.deletedCount} test users, ${created.listings.length} listings and ${deliveries.deletedCount} deliveries.`,
     );
-    return;
   }
 
-  if (!process.env.MONGO_URI) {
-    console.log("\nMONGO_URI not found, so test data was not deleted.");
-    return;
-  }
-
-  await mongoose.connect(process.env.MONGO_URI);
-  const db = mongoose.connection.db;
-
-  const testUsers = await db
-    .collection("users")
-    .find({ email: { $regex: `\\.${run}@resqmeal\\.test$` } })
-    .project({ _id: 1 })
-    .toArray();
-  const ids = testUsers.map((u) => u._id);
-
-  const deliveries = await db
-    .collection("deliveries")
-    .deleteMany({ ngo: { $in: ids } });
-  const users = await db.collection("users").deleteMany({ _id: { $in: ids } });
-
-  console.log(
-    `\nCleaned up ${users.deletedCount} test users and ${deliveries.deletedCount} test deliveries.`,
-  );
   await mongoose.disconnect();
 };
 

@@ -3,6 +3,7 @@ import express from "express";
 import { protect, authorizeRoles } from "../middleware/authMiddleware.js";
 
 import {
+  getPickupReadyClaims,
   requestPickup,
   getAvailableRequests,
   acceptDeliveryRequest,
@@ -12,7 +13,6 @@ import {
   createPickupCode,
   createHandoverCode,
   verifyDeliveryOTP,
-  getDonorOptions,
 } from "../controllers/deliveryController.js";
 
 const router = express.Router();
@@ -20,10 +20,10 @@ const router = express.Router();
 // Every delivery route needs a logged-in user
 router.use(protect);
 
-// TEMPORARY (demo): donors list for the NGO request form
-router.get("/donors", authorizeRoles("ngo"), getDonorOptions);
+// API 02: NGO's confirmed claims that are ready for pickup
+router.get("/ready-claims", authorizeRoles("ngo"), getPickupReadyClaims);
 
-// API 03: NGO requests a pickup
+// API 03: NGO requests a pickup for a confirmed claim
 router.post("/request", authorizeRoles("ngo"), requestPickup);
 
 // API 04: Volunteer views open requests

@@ -1,5 +1,5 @@
 import express from "express";
-import { protect, allowRoles } from "../middleware/authMiddleware.js";
+import { protect, authorizeRoles } from "../middleware/authMiddleware.js";
 import {
   getVerificationRequests,
   approveVerification,
@@ -12,7 +12,7 @@ import {
 const router = express.Router();
 
 // Every admin route needs a logged-in admin
-router.use(protect, allowRoles("admin"));
+router.use(protect, authorizeRoles("admin"));
 
 router.get("/verifications", getVerificationRequests); // API 4
 router.patch("/verifications/:id/approve", approveVerification); // API 5

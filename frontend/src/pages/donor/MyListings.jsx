@@ -83,7 +83,12 @@ function MyListings() {
         if (!response.ok) {
           throw new Error(data.message || 'Could not load your listings.')
         }
-        setListings(data.listings || [])
+        setListings(
+          (data.listings || []).map((item) => {
+            const status = String(item.status || 'available').toLowerCase()
+            return { ...item, status: status === 'completed' ? 'delivered' : status }
+          })
+        )
       } catch (err) {
         setError(err.message || 'Unable to connect to the server. Please try again.')
       } finally {

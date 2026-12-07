@@ -46,6 +46,7 @@ export const createFoodListing = async (req, res) => {
 
     const listing = await FoodListing.create({
       donor: req.user._id,
+      donorName: req.user.name,
       foodName,
       foodType: type,
       servings: servingCount,
@@ -66,7 +67,7 @@ export const createFoodListing = async (req, res) => {
 // API 2: GET /api/food  -> all available (not expired) listings
 export const getAvailableListings = async (req, res) => {
   try {
-    const listings = await FoodListing.find({ status: "available", expiryTime: { $gt: new Date() } })
+    const listings = await FoodListing.find({ status: { $in: ["available", "Available"] }, expiryTime: { $gt: new Date() } })
       .populate("donor", "name email")
       .sort({ createdAt: -1 });
 

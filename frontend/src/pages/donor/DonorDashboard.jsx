@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 
 import VerifiedBadge from '../../components/common/VerifiedBadge.jsx'
+import FoodClaims from '../FoodClaims'
 
 // Backend address (same as Login / Register)
 const API_URL = 'http://localhost:5000'
@@ -91,7 +92,12 @@ function DonorDashboard() {
         if (!response.ok) {
           throw new Error(data.message || 'Could not load your listings.')
         }
-        setListings(data.listings || [])
+        setListings(
+          (data.listings || []).map((item) => {
+            const status = String(item.status || 'available').toLowerCase()
+            return { ...item, status: status === 'completed' ? 'delivered' : status }
+          })
+        )
       } catch (err) {
         setError(err.message || 'Unable to connect to the server. Please try again.')
       } finally {
@@ -328,6 +334,14 @@ function DonorDashboard() {
             })}
           </div>
         )}
+      </section>
+
+      {/* =================================
+          CLAIM REQUESTS (Member 3: NGOs claim, donor confirms or rejects)
+      ================================= */}
+      <section>
+        <h2 className={`text-xl font-bold mb-5 ${headingStyle}`}>Claim Requests</h2>
+        <FoodClaims embedded defaultTab="donor" />
       </section>
 
     </div>

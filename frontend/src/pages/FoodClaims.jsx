@@ -3,12 +3,24 @@ import { Link, useNavigate } from 'react-router-dom'
 
 const API_BASE = import.meta.env.VITE_API_URL || ''
 
-function getFoodImage(listing) {
+function getStockFoodImage(listing) {
   const name = (listing.foodName || '').toLowerCase()
   const cat = (listing.foodCategory || '').toLowerCase()
   if (name.includes('bread') || cat.includes('bakery')) return '/assets/figma/food-bread.png'
   if (name.includes('curry') || cat.includes('vegetarian')) return '/assets/figma/food-curry.png'
   return '/assets/figma/food-biryani.png'
+}
+
+function getFoodImage(listing) {
+  if (listing?.photos?.length) {
+    const firstPhoto = listing.photos[0]
+    if (typeof firstPhoto === 'string' && firstPhoto.trim()) {
+      if (/^https?:\/\//i.test(firstPhoto)) return firstPhoto
+      const normalizedPath = firstPhoto.startsWith('/') ? firstPhoto : `/${firstPhoto}`
+      return `${API_BASE}${normalizedPath}`
+    }
+  }
+  return getStockFoodImage(listing)
 }
 
 export default function FoodClaims({ embedded = false, defaultTab }) {
@@ -498,6 +510,10 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
                           <img
                             src={getFoodImage(item)}
                             alt={item.foodName}
+                            onError={(e) => {
+                              e.currentTarget.onerror = null
+                              e.currentTarget.src = getStockFoodImage(item)
+                            }}
                             className="w-full sm:w-[154px] h-[147px] object-cover rounded-[12px] shrink-0"
                           />
 
@@ -583,6 +599,10 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
                       <img
                         src={getFoodImage(item)}
                         alt={item.foodName}
+                        onError={(e) => {
+                          e.currentTarget.onerror = null
+                          e.currentTarget.src = getStockFoodImage(item)
+                        }}
                         className="w-full sm:w-[154px] h-[147px] object-cover rounded-[12px] shrink-0"
                       />
                       <div className="flex-1 flex flex-col justify-between gap-2">

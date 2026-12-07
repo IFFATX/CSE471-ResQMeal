@@ -1,12 +1,13 @@
 // Volunteer view: open requests, accept, then confirm pickup and handover with codes
 
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   CircleCheck,
   Hand,
   KeyRound,
+  MapPin,
   PackageCheck,
-  Search,
   Truck,
 } from "lucide-react";
 import { deliveryApi, formatTime, useAutoRefresh } from "./deliveryApi";
@@ -20,7 +21,6 @@ import {
   cardStyle,
   headingStyle,
   inputStyle,
-  labelStyle,
   mutedStyle,
   primaryButton,
   textStyle,
@@ -30,7 +30,7 @@ function VolunteerDeliveries() {
   const [active, setActive] = useState(null);
   const [requests, setRequests] = useState([]);
   const [history, setHistory] = useState([]);
-  const [area, setArea] = useState("");
+  const [profile, setProfile] = useState(null);
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -38,29 +38,25 @@ function VolunteerDeliveries() {
 
   const loadAll = useCallback(async () => {
     try {
-      const query = area.trim()
-        ? `?area=${encodeURIComponent(area.trim())}`
-        : "";
-
       const [activeData, availableData, mineData] = await Promise.all([
         deliveryApi("/active"),
-        deliveryApi(`/available${query}`),
+        deliveryApi("/available"),
         deliveryApi("/mine"),
       ]);
 
       setActive(activeData.data);
       setRequests(availableData.data || []);
+      setProfile(availableData.volunteer || null);
       setHistory((mineData.data || []).filter((d) => d.status === "delivered"));
     } catch (error) {
       setNotice({ type: "error", text: error.message });
     } finally {
       setLoading(false);
     }
-  }, [area]);
+  }, []);
 
-  // Load now, and again shortly after the area is typed
   useEffect(() => {
-    const timer = setTimeout(loadAll, 300);
+    const timer = setTimeout(loadAll, 0);
     return () => clearTimeout(timer);
   }, [loadAll]);
 
@@ -186,38 +182,64 @@ function VolunteerDeliveries() {
       ) : (
         /* Open requests */
         <section className="space-y-4">
-          <div className={`${cardStyle} p-5`}>
-            <label className={labelStyle} htmlFor="area">
-              My service area
-            </label>
-            <div className="relative">
-              <Search
-                size={17}
-                className={`absolute left-3 top-1/2 -translate-y-1/2 ${mutedStyle}`}
-                aria-hidden="true"
-              />
-              <input
-                id="area"
-                value={area}
-                onChange={(e) => setArea(e.target.value)}
-                placeholder="Mohakhali (leave empty to see all areas)"
-                className={`${inputStyle} pl-10`}
-              />
-            </div>
-            <p className={`mt-1 text-xs ${mutedStyle}`}>
-              For now you type your area here. Once volunteer profiles are
-              linked, it comes from your profile.
-            </p>
+          {/* Service area and availability come from the volunteer profile */}
+          <div
+            className={`${cardStyle} p-5 flex flex-wrap items-center justify-between gap-3`}
+          >
+            {profile?.hasProfile ? (
+              <>
+                <p className={`flex items-center gap-2 text-sm ${textStyle}`}>
+                  <MapPin
+                    size={16}
+                    className="text-[#237A45] dark:text-[#A5D6A7]"
+                    aria-hidden="true"
+                  />
+                  <span className={mutedStyle}>My service area:</span>
+                  <span className="font-semibold">{profile.serviceArea}</span>
+                </p>
+                <span
+                  className={`inline-block px-3 py-1 rounded-full text-xs font-bold ${
+                    profile.isAvailable
+                      ? "bg-green-100 text-green-800 dark:bg-green-950/50 dark:text-green-300"
+                      : "bg-gray-200 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                  }`}
+                >
+                  {profile.isAvailable ? "Available" : "Unavailable"}
+                </span>
+              </>
+            ) : (
+              <p className={`text-sm ${textStyle}`}>
+                Set up your volunteer profile to see delivery requests.
+              </p>
+            )}
+            <Link
+              to="/dashboard/profile"
+              className={`text-sm font-semibold ${headingStyle} hover:underline`}
+            >
+              {profile?.hasProfile ? "Edit profile →" : "Set up profile →"}
+            </Link>
           </div>
 
           <h2 className={`text-xl font-bold ${headingStyle}`}>
             Open delivery requests
           </h2>
 
-          {requests.length === 0 ? (
+          {profile && !profile.hasProfile ? (
             <EmptyState
               icon={PackageCheck}
-              title="No open requests right now"
+              title="No profile yet"
+              text="Add your service area and turn availability on to see requests."
+            />
+          ) : profile && !profile.isAvailable ? (
+            <EmptyState
+              icon={PackageCheck}
+              title="You're set to unavailable"
+              text="Turn availability on in your profile to see requests in your area."
+            />
+          ) : requests.length === 0 ? (
+            <EmptyState
+              icon={PackageCheck}
+              title="No open requests in your area right now"
               text="New requests appear here automatically."
             />
           ) : (

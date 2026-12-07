@@ -1,190 +1,132 @@
 import Delivery from "../models/Delivery.js";
-import User from "../models/User.js";
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import { randomInt } from "crypto";
 import {
   LISTING_STATUS,
   getVolunteerStatus,
+  serviceAreaFilter,
+  getReadyClaims,
   getClaimForPickup,
-  listingToDeliveryFields,
-  setListingStatus,
+  claimToDeliveryFields,
+  updateListing,
 } from "../utils/deliveryIntegration.js";
 
 // Settings
 const OTP_VALID_MINUTES = 10;
 const MAX_OTP_ATTEMPTS = 5;
-const ACTIVE_STATUSES = ["requested", "assigned", "picked_up"];
 
 // Generate a secure 6-digit OTP
 const generateOTP = () => {
   return randomInt(100000, 1000000).toString();
 };
 
-// Make user text safe to use inside a regular expression
-const escapeRegex = (text) => {
-  return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-};
-
-// Case-insensitive exact match for an area name
-const areaMatch = (area) => {
-  return new RegExp(`^${escapeRegex(area.trim())}$`, "i");
-};
-
 const isFilled = (value) => {
   return value !== undefined && value !== null && String(value).trim() !== "";
 };
 
-// API 03: NGO REQUESTS A PICKUP
+// API 02: NGO's CONFIRMED CLAIMS THAT ARE READY FOR PICKUP
+// GET /api/deliveries/ready-claims   (NGO)
+export const getPickupReadyClaims = async (req, res) => {
+  try {
+    const claims = await getReadyClaims(req.user);
+
+    return res.status(200).json({
+      success: true,
+      message: "Confirmed claims retrieved successfully.",
+      totalClaims: claims.length,
+      data: claims,
+    });
+  } catch (error) {
+    console.error("Ready Claims Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve confirmed claims.",
+    });
+  }
+};
+
+// API 03: NGO REQUESTS A PICKUP FOR A CONFIRMED CLAIM
 // POST /api/deliveries/request   (NGO)
+// Body: { claimId, quantityKg, pickupArea?, dropoffAddress?, pickupDeadline? }
 export const requestPickup = async (req, res) => {
   try {
-    const ngoId = req.user._id;
-    const { claimId, listingId } = req.body;
+    const { claimId, quantityKg, pickupArea, dropoffAddress, pickupDeadline } =
+      req.body;
 
-    if (claimId && !mongoose.isValidObjectId(claimId)) {
+    if (!claimId || !mongoose.isValidObjectId(claimId)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid claim ID.",
+        message: "Choose a confirmed claim to send for pickup.",
       });
     }
 
-    if (listingId && !mongoose.isValidObjectId(listingId)) {
+    // The claim must be this NGO's and confirmed by the donor
+    const check = await getClaimForPickup(claimId, req.user);
+
+    if (!check.ok) {
+      return res.status(check.status).json({
+        success: false,
+        message: check.message,
+      });
+    }
+
+    // One pickup per claim
+    const existing = await Delivery.findOne({
+      claim: claimId,
+      status: { $in: ["requested", "assigned", "picked_up", "delivered"] },
+    });
+
+    if (existing) {
+      return res.status(409).json({
+        success: false,
+        message: "A pickup has already been requested for this claim.",
+      });
+    }
+
+    const fields = claimToDeliveryFields(check.claim, check.listing);
+
+    if (!isFilled(fields.pickupAddress)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid listing ID.",
+        message: "This listing has no pickup address.",
       });
     }
 
-    // Check the claim (placeholder until Shaw's claims are merged)
-    let listing = null;
+    // Use the listing's pickup deadline, or the one the NGO chose if the listing has none
+    const deadline = new Date(fields.pickupDeadline || pickupDeadline);
 
-    if (claimId) {
-      const claimCheck = await getClaimForPickup(claimId, ngoId);
-
-      if (!claimCheck.ok) {
-        return res.status(403).json({
-          success: false,
-          message: claimCheck.message,
-        });
-      }
-
-      listing = claimCheck.listing;
-    }
-
-    // Stop a second pickup request for the same claim or listing
-    const linkFilters = [];
-    if (claimId) linkFilters.push({ claim: claimId });
-    if (listingId) linkFilters.push({ listing: listingId });
-
-    if (linkFilters.length > 0) {
-      const existing = await Delivery.findOne({
-        $or: linkFilters,
-        status: { $in: ACTIVE_STATUSES },
-      });
-
-      if (existing) {
-        return res.status(409).json({
-          success: false,
-          message: "A pickup has already been requested for this food.",
-        });
-      }
-    }
-
-    // Food details come from the listing once it's linked,
-    // and from the request body until then
-    const fromListing = listingToDeliveryFields(listing);
-    const details = { ...req.body, ...fromListing };
-
-    const {
-      donor,
-      donorId,
-      foodName,
-      foodType,
-      servings,
-      quantityKg,
-      pickupAddress,
-      pickupArea,
-      dropoffAddress,
-      pickupDeadline,
-    } = details;
-
-    const donorRef = donor || donorId;
-
-    if (
-      !donorRef ||
-      !isFilled(foodName) ||
-      !servings ||
-      !quantityKg ||
-      !isFilled(pickupAddress) ||
-      !isFilled(pickupArea) ||
-      !pickupDeadline
-    ) {
+    if (Number.isNaN(deadline.getTime()) || deadline <= new Date()) {
       return res.status(400).json({
         success: false,
-        message:
-          "Please provide donorId, foodName, servings, quantityKg, pickupAddress, pickupArea and pickupDeadline.",
-      });
-    }
-
-    if (!mongoose.isValidObjectId(donorRef)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid donor ID.",
-      });
-    }
-
-    const donorUser = await User.findOne({ _id: donorRef, role: "donor" });
-
-    if (!donorUser) {
-      return res.status(404).json({
-        success: false,
-        message: "Donor not found.",
-      });
-    }
-
-    if (!Number.isInteger(Number(servings)) || Number(servings) < 1) {
-      return res.status(400).json({
-        success: false,
-        message: "Servings must be a whole number of at least 1.",
+        message: fields.pickupDeadline
+          ? "The pickup time for this food has already ended."
+          : "Choose a pickup deadline in the future.",
       });
     }
 
     if (Number.isNaN(Number(quantityKg)) || Number(quantityKg) < 0.1) {
       return res.status(400).json({
         success: false,
-        message: "Quantity must be at least 0.1 kg.",
-      });
-    }
-
-    if (foodType && !["veg", "non-veg"].includes(foodType)) {
-      return res.status(400).json({
-        success: false,
-        message: "Food type must be veg or non-veg.",
-      });
-    }
-
-    const deadline = new Date(pickupDeadline);
-
-    if (Number.isNaN(deadline.getTime()) || deadline <= new Date()) {
-      return res.status(400).json({
-        success: false,
-        message: "Pickup deadline must be a valid time in the future.",
+        message: "Enter the approximate weight (at least 0.1 kg).",
       });
     }
 
     const delivery = await Delivery.create({
-      listing: listingId || fromListing.listing || null,
-      claim: claimId || null,
-      foodName,
-      foodType: foodType || "veg",
-      servings: Number(servings),
+      listing: fields.listing,
+      claim: fields.claim,
+      foodName: fields.foodName,
+      foodType: fields.foodType,
+      servings: fields.servings,
       quantityKg: Number(quantityKg),
-      donor: donorUser._id,
-      ngo: ngoId,
-      pickupAddress,
-      pickupArea,
-      dropoffAddress: dropoffAddress || "",
+      donor: fields.donor,
+      ngo: req.user._id,
+      pickupAddress: fields.pickupAddress,
+      pickupArea: isFilled(pickupArea) ? String(pickupArea).trim() : "",
+      dropoffAddress: isFilled(dropoffAddress)
+        ? String(dropoffAddress).trim()
+        : "",
       pickupDeadline: deadline,
       status: "requested",
     });
@@ -206,32 +148,39 @@ export const requestPickup = async (req, res) => {
 
 // API 04: VIEW OPEN DELIVERY REQUESTS
 // GET /api/deliveries/available   (volunteer)
-// Optional ?area=Mohakhali for testing until volunteer profiles are linked
 export const getAvailableRequests = async (req, res) => {
   try {
     const volunteerStatus = await getVolunteerStatus(req.user._id);
 
-    if (!volunteerStatus.isAvailable) {
+    if (!volunteerStatus.hasProfile) {
       return res.status(200).json({
         success: true,
         message:
-          "You're set to unavailable. Turn availability on to see requests.",
+          "Set up your volunteer profile (service area and availability) to see requests.",
+        volunteer: volunteerStatus,
         totalRequests: 0,
         data: [],
       });
     }
 
+    if (!volunteerStatus.isAvailable) {
+      return res.status(200).json({
+        success: true,
+        message:
+          "You're set to unavailable. Turn availability on in your volunteer profile to see requests.",
+        volunteer: volunteerStatus,
+        totalRequests: 0,
+        data: [],
+      });
+    }
+
+    // Open requests in this volunteer's service area
     const filter = {
       status: "requested",
       volunteer: null,
       pickupDeadline: { $gt: new Date() },
+      ...serviceAreaFilter(volunteerStatus.serviceArea),
     };
-
-    const area = volunteerStatus.serviceArea || req.query.area;
-
-    if (isFilled(area)) {
-      filter.pickupArea = areaMatch(area);
-    }
 
     const requests = await Delivery.find(filter)
       .populate("donor", "name")
@@ -241,6 +190,7 @@ export const getAvailableRequests = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Available requests retrieved successfully.",
+      volunteer: volunteerStatus,
       totalRequests: requests.length,
       data: requests,
     });
@@ -270,6 +220,13 @@ export const acceptDeliveryRequest = async (req, res) => {
 
     const volunteerStatus = await getVolunteerStatus(volunteerId);
 
+    if (!volunteerStatus.hasProfile) {
+      return res.status(403).json({
+        success: false,
+        message: "Set up your volunteer profile before accepting deliveries.",
+      });
+    }
+
     if (!volunteerStatus.isAvailable) {
       return res.status(403).json({
         success: false,
@@ -295,11 +252,8 @@ export const acceptDeliveryRequest = async (req, res) => {
       status: "requested",
       volunteer: null,
       pickupDeadline: { $gt: new Date() },
+      ...serviceAreaFilter(volunteerStatus.serviceArea),
     };
-
-    if (isFilled(volunteerStatus.serviceArea)) {
-      filter.pickupArea = areaMatch(volunteerStatus.serviceArea);
-    }
 
     // Atomic update: if two volunteers click at the same time, only one matches
     const delivery = await Delivery.findOneAndUpdate(
@@ -326,6 +280,9 @@ export const acceptDeliveryRequest = async (req, res) => {
           "This request was already accepted, or it's no longer available.",
       });
     }
+
+    // Show the assigned volunteer on the food listing too
+    await updateListing(delivery.listing, { volunteer: volunteerId });
 
     return res.status(200).json({
       success: true,
@@ -646,11 +603,18 @@ export const verifyDeliveryOTP = async (req, res) => {
 
     await delivery.save();
 
-    // Move the food listing forward too (placeholder until Tithi's listing is merged)
-    await setListingStatus(
-      delivery.listing,
-      type === "pickup" ? LISTING_STATUS.pickedUp : LISTING_STATUS.delivered,
-    );
+    // Move the food listing forward too
+    if (type === "pickup") {
+      await updateListing(delivery.listing, {
+        status: LISTING_STATUS.pickedUp,
+      });
+    } else {
+      await updateListing(delivery.listing, {
+        status: LISTING_STATUS.delivered,
+        deliveredAt: verifiedAt,
+        volunteer: delivery.volunteer,
+      });
+    }
 
     return res.status(200).json({
       success: true,
@@ -670,29 +634,6 @@ export const verifyDeliveryOTP = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to verify delivery code.",
-    });
-  }
-};
-// TEMPORARY (demo): list donors so the NGO can choose one in the request form.
-// Remove this when claims are linked, because the donor will come from the listing.
-// GET /api/deliveries/donors   (NGO)
-export const getDonorOptions = async (req, res) => {
-  try {
-    const donors = await User.find({ role: "donor" })
-      .select("name email")
-      .sort({ name: 1 });
-
-    return res.status(200).json({
-      success: true,
-      message: "Donors retrieved successfully.",
-      data: donors,
-    });
-  } catch (error) {
-    console.error("Donor Options Error:", error.message);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to retrieve donors.",
     });
   }
 };

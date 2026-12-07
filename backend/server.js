@@ -7,6 +7,8 @@ import authRoutes from './routes/authRoutes.js'
 
 import foodRoutes from "./routes/foodRoutes.js";
 import impactRoutes from "./routes/impactRoutes.js";
+import verificationRoutes from "./routes/verificationRoutes.js";
+import adminRoutes from "./routes/adminRoutes.js";
 
 dotenv.config()
 
@@ -26,6 +28,8 @@ app.use('/api/auth', authRoutes)
 app.use("/uploads", express.static("uploads"));
 app.use("/api/food", foodRoutes);
 app.use("/api/impact", impactRoutes);
+app.use("/api/verification", verificationRoutes);
+app.use("/api/admin", adminRoutes);
 
 // Test route
 app.get('/', (req, res) => {

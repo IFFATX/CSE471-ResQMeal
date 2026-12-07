@@ -20,6 +20,11 @@ export const protect = async (req, res, next) => {
       return res.status(401).json({ message: "Not authorized. User not found." });
     }
 
+    // Module 2: an admin can block an account (manage access)
+    if (user.isBlocked) {
+      return res.status(403).json({ message: "Your account has been blocked. Please contact the admin." });
+    }
+
     req.user = user;
     next();
   } catch (error) {

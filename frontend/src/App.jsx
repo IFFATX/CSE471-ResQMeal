@@ -1,4 +1,3 @@
-
 import { Routes, Route, Link } from 'react-router-dom'
 
 // Authentication Pages
@@ -12,6 +11,7 @@ import Home from './components/landing/Home'
 import DashboardLayout from './components/dashboard/DashboardLayout'
 import CommonDashboard from './pages/dashboard/CommonDashboard.jsx'
 import MyWorkspace from './pages/dashboard/MyWorkspace.jsx'
+import Verification from './pages/verification/Verification.jsx'
 
 
 // Donor Pages (Module 1)
@@ -125,6 +125,7 @@ function App() {
         <Route path="impact" element={<ComingSoon />} />
 
         <Route path="my-workspace" element={<MyWorkspace />} />
+        <Route path="verification" element={<Verification />} />
         {/* Donor: Post Food (Module 1) */}
         <Route path="post-food" element={<PostFood />} />
 

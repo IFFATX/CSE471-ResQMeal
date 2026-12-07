@@ -12,7 +12,10 @@ import {
   ArrowRight,
   ImageIcon,
   HandHeart,
+  ShieldCheck,
 } from 'lucide-react'
+
+import VerifiedBadge from '../../components/common/VerifiedBadge.jsx'
 
 // Backend address (same as Login / Register)
 const API_URL = 'http://localhost:5000'
@@ -60,6 +63,22 @@ function DonorDashboard() {
   const [listings, setListings] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [verification, setVerification] = useState(null) // Module 2: verification status
+
+  useEffect(() => {
+    const loadVerification = async () => {
+      try {
+        const response = await fetch(`${API_URL}/api/verification/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        if (response.ok) setVerification(await response.json())
+      } catch {
+        // The dashboard still works without the verification status
+      }
+    }
+
+    loadVerification()
+  }, [token])
 
   useEffect(() => {
     const loadListings = async () => {
@@ -126,6 +145,15 @@ function DonorDashboard() {
 
   const recentListings = listings.slice(0, 3)
 
+  const isVerified = Boolean(verification?.isApproved)
+  const verificationStatus = verification?.status
+
+  const VERIFY_MESSAGE = {
+    not_submitted: 'Get verified: upload your documents so NGOs know your account is trusted.',
+    pending: 'Your documents are waiting for admin review.',
+    rejected: 'Your verification was not approved. Please upload new documents.',
+  }
+
   return (
     <div className="space-y-8">
 
@@ -135,16 +163,35 @@ function DonorDashboard() {
       <section>
         <p className={`text-sm ${descriptionStyle}`}>My Workspace / Donor Dashboard</p>
 
-        <div className="flex items-center gap-3 mt-3">
+        <div className="flex flex-wrap items-center gap-3 mt-3">
           <h1 className={`text-3xl sm:text-4xl font-extrabold tracking-tight ${headingStyle}`}>
             Welcome back, {firstName}!
           </h1>
           <HandHeart size={30} className="text-[#237A45] dark:text-[#A5D6A7] shrink-0" />
+          {isVerified && <VerifiedBadge size="lg" />}
         </div>
 
         <p className={`mt-3 max-w-2xl leading-relaxed ${descriptionStyle}`}>
           Share your surplus food and track every listing from posting to delivery.
         </p>
+
+        {/* Verification reminder (Module 2) */}
+        {verification && !isVerified && (
+          <Link
+            to="/dashboard/verification"
+            className={`
+              mt-5 flex flex-wrap items-center gap-3 p-4 rounded-xl text-sm font-medium transition
+              ${verificationStatus === 'rejected'
+                ? 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300'
+                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200'}
+              hover:opacity-90
+            `}
+          >
+            <ShieldCheck size={18} className="shrink-0" />
+            <span className="flex-1">{VERIFY_MESSAGE[verificationStatus] || VERIFY_MESSAGE.not_submitted}</span>
+            <span className="font-semibold underline">Go to Verification →</span>
+          </Link>
+        )}
       </section>
 
       {/* =================================

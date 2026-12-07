@@ -174,7 +174,11 @@ function DonorDashboard() {
             Welcome back, {firstName}!
           </h1>
           <HandHeart size={30} className="text-[#237A45] dark:text-[#A5D6A7] shrink-0" />
-          {isVerified && <VerifiedBadge size="lg" />}
+          {isVerified && (
+            <Link to="/dashboard/verification" title="View verification details">
+              <VerifiedBadge size="lg" />
+            </Link>
+          )}
         </div>
 
         <p className={`mt-3 max-w-2xl leading-relaxed ${descriptionStyle}`}>
@@ -331,7 +335,7 @@ function DonorDashboard() {
                   </span>
                 </div>
               )
-            })}
+            })}ks
           </div>
         )}
       </section>

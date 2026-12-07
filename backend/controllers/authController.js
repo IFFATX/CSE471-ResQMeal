@@ -119,6 +119,15 @@ export const loginUser = async (req, res) => {
       })
     }
 
+    
+    // Blocked users cannot log in (Module 2: manage access)
+    if (user.isBlocked) {
+      return res.status(403).json({
+        success: false,
+        message: 'Your account has been blocked. Please contact the admin.',
+      })
+    }
+
     // 4. Generate JWT token
     const token = jwt.sign(
       {

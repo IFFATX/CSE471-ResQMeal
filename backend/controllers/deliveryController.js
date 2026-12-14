@@ -12,6 +12,7 @@ import {
   updateListing,
 } from "../utils/deliveryIntegration.js";
 import { geocode, getRoute, isPoint } from "../utils/routing.js";
+import { checkDeliverySafety, STORAGE_OPTIONS } from "../utils/foodSafety.js";
 
 // Settings
 const OTP_VALID_MINUTES = 10;
@@ -50,11 +51,18 @@ export const getPickupReadyClaims = async (req, res) => {
 
 // API 03: NGO REQUESTS A PICKUP FOR A CONFIRMED CLAIM
 // POST /api/deliveries/request   (NGO)
-// Body: { claimId, quantityKg, pickupArea?, dropoffAddress?, pickupDeadline? }
+// Body: { claimId, quantityKg, pickupArea?, dropoffAddress?, pickupDeadline?, cookedAt?, storageCondition? }
 export const requestPickup = async (req, res) => {
   try {
-    const { claimId, quantityKg, pickupArea, dropoffAddress, pickupDeadline } =
-      req.body;
+    const {
+      claimId,
+      quantityKg,
+      pickupArea,
+      dropoffAddress,
+      pickupDeadline,
+      cookedAt,
+      storageCondition,
+    } = req.body;
 
     if (!claimId || !mongoose.isValidObjectId(claimId)) {
       return res.status(400).json({
@@ -114,11 +122,39 @@ export const requestPickup = async (req, res) => {
       });
     }
 
+    // Food safety details: when the food was cooked (default: when it was posted) and how it's stored
+    const cooked = isFilled(cookedAt)
+      ? new Date(cookedAt)
+      : new Date(fields.postedAt || Date.now());
+
+    if (
+      Number.isNaN(cooked.getTime()) ||
+      cooked.getTime() > Date.now() + 10 * 60 * 1000
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Enter when the food was cooked (it can't be in the future).",
+      });
+    }
+
+    const storage = isFilled(storageCondition)
+      ? String(storageCondition)
+      : "room";
+
+    if (!Object.keys(STORAGE_OPTIONS).includes(storage)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Choose how the food is stored: room temperature, kept hot or refrigerated.",
+      });
+    }
+
     const delivery = await Delivery.create({
       listing: fields.listing,
       claim: fields.claim,
       foodName: fields.foodName,
       foodType: fields.foodType,
+      foodCategory: fields.foodCategory,
       servings: fields.servings,
       quantityKg: Number(quantityKg),
       donor: fields.donor,
@@ -129,8 +165,13 @@ export const requestPickup = async (req, res) => {
         ? String(dropoffAddress).trim()
         : "",
       pickupDeadline: deadline,
+      cookedAt: cooked,
+      storageCondition: storage,
       status: "requested",
     });
+
+    // Find the map points now, so the safety check and tracking are quick later
+    findDeliveryPoints(delivery).catch(() => {});
 
     return res.status(201).json({
       success: true,
@@ -147,8 +188,8 @@ export const requestPickup = async (req, res) => {
   }
 };
 
-// API 04: VIEW OPEN DELIVERY REQUESTS
-// GET /api/deliveries/available   (volunteer)
+// API 04: VIEW OPEN DELIVERY REQUESTS (with a food safety check for each)
+// GET /api/deliveries/available?lat=&lng=   (volunteer; lat and lng come from the browser, if allowed)
 export const getAvailableRequests = async (req, res) => {
   try {
     const volunteerStatus = await getVolunteerStatus(req.user._id);
@@ -188,12 +229,34 @@ export const getAvailableRequests = async (req, res) => {
       .populate("ngo", "name")
       .sort({ pickupDeadline: 1 });
 
+    // Travel starts from where the volunteer is now, or the middle of their service area
+    const here = { lat: toNumber(req.query.lat), lng: toNumber(req.query.lng) };
+    const startPoint = isPoint(here)
+      ? here
+      : await geocode(volunteerStatus.serviceArea);
+
+    // Food safety check for each request (one at a time, so the map service isn't flooded)
+    const data = [];
+
+    for (const request of requests) {
+      const points = await findDeliveryPoints(request);
+      const safety = await checkDeliverySafety(request, points, startPoint);
+      const plain =
+        typeof request.toObject === "function" ? request.toObject() : request;
+      data.push({ ...plain, safety });
+    }
+
     return res.status(200).json({
       success: true,
       message: "Available requests retrieved successfully.",
       volunteer: volunteerStatus,
-      totalRequests: requests.length,
-      data: requests,
+      safetyFrom: isPoint(here)
+        ? "location"
+        : startPoint
+          ? "serviceArea"
+          : null,
+      totalRequests: data.length,
+      data,
     });
   } catch (error) {
     console.error("Available Requests Error:", error.message);

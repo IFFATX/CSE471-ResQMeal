@@ -89,3 +89,36 @@ export const useShareLocation = (deliveryId) => {
 
   return deliveryId ? status : OFF;
 };
+// The volunteer's current location, checked once a minute.
+// Used for the food safety check on open requests (null if location isn't allowed).
+export const useCurrentPosition = () => {
+  const [position, setPosition] = useState(null);
+
+  useEffect(() => {
+    if (!navigator.geolocation) return undefined;
+
+    const read = () => {
+      navigator.geolocation.getCurrentPosition(
+        (p) => {
+          const next = {
+            lat: Number(p.coords.latitude.toFixed(4)),
+            lng: Number(p.coords.longitude.toFixed(4)),
+          };
+          setPosition((prev) =>
+            prev && prev.lat === next.lat && prev.lng === next.lng
+              ? prev
+              : next,
+          );
+        },
+        () => {},
+        { maximumAge: 60000, timeout: 20000 },
+      );
+    };
+
+    read();
+    const timer = setInterval(read, 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return position;
+};

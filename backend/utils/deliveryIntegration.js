@@ -90,6 +90,8 @@ const claimSummary = (claim, donorNames) => {
     suggestedArea: areaFromListing(listing),
     pickupDeadline: listingDeadline(listing),
     pickupWindowText: listing.pickupDeadline || listing.pickupWindow || "",
+    foodCategory: listing.foodCategory || "",
+    postedAt: listing.createdAt || listing.pickupStart || null,
   };
 };
 
@@ -186,6 +188,8 @@ export const claimToDeliveryFields = (claim, listing) => {
     pickupAddress:
       listing.pickupAddress || listing.pickupLocation || listing.address || "",
     pickupDeadline: listingDeadline(listing),
+    foodCategory: listing.foodCategory || "",
+    postedAt: listing.createdAt || listing.pickupStart || null,
   };
 };
 

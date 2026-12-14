@@ -108,6 +108,15 @@ const deliverySchema = new mongoose.Schema(
       default: null,
     },
 
+    // Food safety: what the food is, when it was cooked and how it's stored
+    foodCategory: { type: String, trim: true, default: "" },
+    cookedAt: { type: Date, default: null },
+    storageCondition: {
+      type: String,
+      enum: ["room", "hot", "cold"],
+      default: "room",
+    },
+
     // Live tracking: the volunteer's latest location during an active delivery
     volunteerLocation: {
       lat: { type: Number, default: null },

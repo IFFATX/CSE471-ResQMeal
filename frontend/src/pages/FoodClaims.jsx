@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import SmartMatchPanel from '../components/matching/SmartMatchPanel.jsx'
+import { dispatchNotificationsUpdated } from '../utils/pushNotifications.js'
 
 const API_BASE = import.meta.env.VITE_API_URL || ''
 
@@ -35,6 +37,8 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
 
   const ngoName =
     storedUser?.role === 'ngo' && storedUser?.name ? storedUser.name : 'Hope Kitchen'
+  const ngoUserIdForClaim =
+    storedUser?.role === 'ngo' ? storedUser?._id || storedUser?.id || null : null
   const displayName = storedUser?.name || ngoName
   const initials = displayName
     .split(' ')
@@ -213,6 +217,7 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           foodListingId: listing._id,
+          ngoUserId: ngoUserIdForClaim,
           ngoName,
           requestedServings: listing.servingsCount,
           notes: `Claim requested by ${ngoName}`,
@@ -226,6 +231,7 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
         text: `Claim ${json.data?.claimReference || ''} submitted for ${listing.foodName} (Pending donor confirmation).`,
         type: 'success',
       })
+      dispatchNotificationsUpdated()
       await fetchData()
     } catch (err) {
       setFeedback({ text: err.message, type: 'error' })
@@ -250,6 +256,7 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
         text: json.message || `Claim ${status.toLowerCase()} successfully.`,
         type: 'success',
       })
+      dispatchNotificationsUpdated()
       await fetchData()
     } catch (err) {
       setFeedback({ text: err.message, type: 'error' })
@@ -272,6 +279,7 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
         text: json.message || 'Claim cancelled and listing restored to Available.',
         type: 'success',
       })
+      dispatchNotificationsUpdated()
       await fetchData()
     } catch (err) {
       setFeedback({ text: err.message, type: 'error' })
@@ -505,6 +513,17 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
                 >
                   Donor confirm / reject ({reviewQueue.length})
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('matching')}
+                  className={`cursor-pointer ${
+                    activeTab === 'matching'
+                      ? 'font-bold text-[18px] text-[#227a47]'
+                      : 'text-[14px] text-[#7b7c6f] hover:text-[#25251f]'
+                  }`}
+                >
+                  ✨ Smart NGO Match
+                </button>
               </div>
             </div>
 
@@ -657,29 +676,42 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
                               <span>{item.pickupDeadline}</span>
                             </div>
 
-                            <div className="flex items-center justify-between pt-1">
+                            <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
                               <span className="text-[11px] text-[#7b7c6f]">
                                 {item.freshnessNote}
                               </span>
-                              <button
-                                type="button"
-                                disabled={actionId === item._id || hasPending}
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  handleRequestClaim(item)
-                                }}
-                                className={`text-[13px] font-semibold transition ${
-                                  hasPending
-                                    ? 'text-[#8a6500] cursor-default'
-                                    : 'text-[#227a47] hover:underline cursor-pointer'
-                                } disabled:opacity-70`}
-                              >
-                                {actionId === item._id
-                                  ? 'Submitting...'
-                                  : hasPending
-                                    ? 'Pending confirmation ✓'
-                                    : 'Request claim →'}
-                              </button>
+                              <div className="flex items-center gap-3">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setSelectedId(item._id)
+                                    setActiveTab('matching')
+                                  }}
+                                  className="text-[12px] font-semibold text-[#5a7d65] hover:text-[#227a47] hover:underline cursor-pointer"
+                                >
+                                  ✨ Match NGOs
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={actionId === item._id || hasPending}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    handleRequestClaim(item)
+                                  }}
+                                  className={`text-[13px] font-semibold transition ${
+                                    hasPending
+                                      ? 'text-[#8a6500] cursor-default'
+                                      : 'text-[#227a47] hover:underline cursor-pointer'
+                                  } disabled:opacity-70`}
+                                >
+                                  {actionId === item._id
+                                    ? 'Submitting...'
+                                    : hasPending
+                                      ? 'Pending confirmation ✓'
+                                      : 'Request claim →'}
+                                </button>
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -862,6 +894,11 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
                   })
                 )}
               </div>
+            )}
+
+            {/* SMART NGO MATCHING TAB */}
+            {activeTab === 'matching' && (
+              <SmartMatchPanel selectedListingId={selectedId} />
             )}
           </div>
 

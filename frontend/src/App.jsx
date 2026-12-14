@@ -26,6 +26,7 @@ import MyListings from "./pages/donor/MyListings.jsx";
 import Verification from "./pages/verification/Verification.jsx";
 import AdminPanel from "./pages/admin/AdminPanel.jsx";
 import ImpactDashboard from "./pages/impact/ImpactDashboard.jsx";
+import NotificationsPage from "./pages/notifications/NotificationsPage.jsx";
 
 // ======================================
 // ROLE-BASED WORKSPACE ROUTER
@@ -175,7 +176,7 @@ function App() {
         <Route path="my-listings" element={<MyListings />} />
         <Route path="verification" element={<Verification />} />
 
-        <Route path="notifications" element={<ComingSoon />} />
+        <Route path="notifications" element={<NotificationsPage />} />
         <Route path="settings" element={<ComingSoon />} />
       </Route>
     </Routes>

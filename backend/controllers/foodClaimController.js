@@ -2,6 +2,11 @@ import FoodListing from '../models/FoodListing.js'
 import Claim from '../models/Claim.js'
 import User from '../models/User.js'
 import { expireFoodListings } from './foodController.js'
+import {
+  notifyClaimSubmitted,
+  notifyClaimReviewed,
+  notifyClaimCancelled,
+} from '../utils/notificationService.js'
 
 const normalizeStatus = (status) => {
   const s = (status || '').toLowerCase()
@@ -221,7 +226,7 @@ export const getAvailableFoodListings = async (req, res) => {
 export const submitFoodClaim = async (req, res) => {
   try {
     await expireFoodListings()
-    const { foodListingId, ngoName, requestedServings, notes } = req.body
+    const { foodListingId, ngoName, ngoUserId, requestedServings, notes } = req.body
     const trimmedNgo = (ngoName || '').trim()
 
     if (!trimmedNgo) {
@@ -270,8 +275,17 @@ export const submitFoodClaim = async (req, res) => {
     const randomSuffix = Math.floor(1000 + Math.random() * 9000)
     const claimReference = `RQ-${randomSuffix}`
 
+    // Only store ngoUserId if it belongs to an actual NGO user.
+    // (Same-browser donor sessions can otherwise pollute this field.)
+    let validatedNgoUserId = null
+    if (ngoUserId && String(ngoUserId).length === 24) {
+      const ngoUser = await User.findById(ngoUserId).select('role').lean()
+      if (ngoUser?.role === 'ngo') validatedNgoUserId = ngoUser._id
+    }
+
     const newClaim = await Claim.create({
       foodListingId: foodItem._id,
+      ngoUserId: validatedNgoUserId,
       ngoName: trimmedNgo,
       claimReference,
       requestedServings:
@@ -279,6 +293,9 @@ export const submitFoodClaim = async (req, res) => {
       notes: notes || 'Standard NGO relief pickup',
       status: 'Pending',
     })
+
+    // Fire push + in-app notification to Donor for the new claim
+    await notifyClaimSubmitted({ claim: newClaim, foodItem })
 
     return res.status(201).json({
       success: true,
@@ -417,18 +434,37 @@ export const reviewClaim = async (req, res) => {
         { $set: { status: nextStatus } }
       )
 
-      // Auto-reject any other pending claims for the same listing
-      await Claim.updateMany(
-        {
-          foodListingId: foodItem._id,
-          _id: { $ne: claim._id },
-          status: 'Pending',
-        },
-        { status: 'Rejected' }
-      )
+      // Auto-reject any other pending claims for the same listing and notify those NGOs
+      const otherPendingClaims = await Claim.find({
+        foodListingId: foodItem._id,
+        _id: { $ne: claim._id },
+        status: 'Pending',
+      })
+
+      if (otherPendingClaims.length > 0) {
+        await Claim.updateMany(
+          {
+            foodListingId: foodItem._id,
+            _id: { $ne: claim._id },
+            status: 'Pending',
+          },
+          { status: 'Rejected' }
+        )
+        await Promise.all(
+          otherPendingClaims.map((otherClaim) =>
+            notifyClaimReviewed({ claim: otherClaim, foodItem, decision: 'Rejected' })
+          )
+        )
+      }
+
+      // Notify winning NGO of confirmation
+      await notifyClaimReviewed({ claim, foodItem, decision: 'Confirmed' })
     } else {
       claim.status = 'Rejected'
       await claim.save()
+
+      // Notify NGO of rejection
+      await notifyClaimReviewed({ claim, foodItem, decision: 'Rejected' })
     }
 
     return res.status(200).json({
@@ -477,14 +513,17 @@ export const cancelClaim = async (req, res) => {
     await claim.save()
 
     // Restore listing to Available if this claim had locked it as Claimed
+    const existingFood = await FoodListing.findById(claim.foodListingId).lean()
     if (wasConfirmed) {
-      const existingFood = await FoodListing.findById(claim.foodListingId).lean()
       const restoreStatus = existingFood?.foodCategory ? 'Available' : 'available'
       await FoodListing.collection.updateOne(
         { _id: claim.foodListingId },
         { $set: { status: restoreStatus } }
       )
     }
+
+    // Notify Donor (and NGO history) of cancellation
+    await notifyClaimCancelled({ claim, foodItem: existingFood, wasConfirmed })
 
     return res.status(200).json({
       success: true,

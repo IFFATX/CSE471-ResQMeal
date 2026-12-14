@@ -242,9 +242,34 @@ const main = async () => {
   r = await call("POST", "/deliveries/request", ngo.token, {
     claimId,
     quantityKg: 6,
+    storageCondition: "outside",
+  });
+  expect(
+    "An unknown storage condition is rejected (400)",
+    r.status === 400,
+    `got ${r.status}`,
+  );
+
+  r = await call("POST", "/deliveries/request", ngo.token, {
+    claimId,
+    quantityKg: 6,
+    cookedAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  });
+  expect(
+    "A cooking time in the future is rejected (400)",
+    r.status === 400,
+    `got ${r.status}`,
+  );
+
+  r = await call("POST", "/deliveries/request", ngo.token, {
+    claimId,
+    quantityKg: 6,
     pickupArea: "Mohakhali",
     dropoffAddress: "Test NGO office, Banani, Dhaka",
+    cookedAt: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
+    storageCondition: "hot",
   });
+
   expect(
     "NGO requests the pickup (201)",
     r.status === 201,
@@ -256,6 +281,11 @@ const main = async () => {
     r.data?.data?.foodName === "Test chicken biryani" &&
       String(r.data?.data?.donor) === String(donor.id) &&
       String(r.data?.data?.listing) === String(listing._id),
+  );
+
+  expect(
+    "The delivery saves when the food was cooked and how it's stored",
+    r.data?.data?.storageCondition === "hot" && Boolean(r.data?.data?.cookedAt),
   );
 
   r = await call("POST", "/deliveries/request", ngo.token, {
@@ -282,6 +312,13 @@ const main = async () => {
     (r.data?.data || []).some((d) => d._id === deliveryId),
     `got ${r.status}`,
   );
+  const seen = (r.data?.data || []).find((d) => d._id === deliveryId);
+  expect(
+    "Each open request comes with a food safety check",
+    ["safe", "caution", "unknown"].includes(seen?.safety?.level),
+    `got ${seen?.safety?.level}`,
+  );
+  console.log(`        (${seen?.safety?.message})`);
 
   r = await call("GET", "/deliveries/available", volBanani.token);
   expect(
@@ -550,15 +587,25 @@ const main = async () => {
   );
 
   // Cancel flow on a second listing
-  console.log("\nCancel");
+  console.log("\nFood safety warning and cancel");
   const listing2 = await makeListing(donor, "Test vegetable khichuri");
   const claim2 = await claimAndConfirm(listing2, ngo);
   await confirmClaim(claim2, donor);
   r = await call("POST", "/deliveries/request", ngo.token, {
     claimId: claim2,
     quantityKg: 4,
+    cookedAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
+    storageCondition: "room",
   });
   const secondId = r.data?.data?._id;
+
+  r = await call("GET", "/deliveries/available", vol1.token);
+  const old = (r.data?.data || []).find((d) => d._id === secondId);
+  expect(
+    "Food cooked 3 hours ago at room temperature is flagged as risky",
+    old?.safety?.level === "risky",
+    `got ${old?.safety?.level}`,
+  );
   r = await call("PUT", `/deliveries/${secondId}/cancel`, ngo.token);
   expect(
     "NGO cancels a request nobody accepted",

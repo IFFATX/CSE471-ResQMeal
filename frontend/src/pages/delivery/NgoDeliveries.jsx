@@ -12,6 +12,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { deliveryApi, formatTime, useAutoRefresh } from "./deliveryApi";
+import TrackVolunteer from "./LiveTracking";
 import {
   CodeBox,
   DeliveryInfo,
@@ -356,6 +357,7 @@ function NgoDeliveries() {
 
               <StatusSteps status={delivery.status} />
               <DeliveryInfo delivery={delivery} showContacts />
+              <TrackVolunteer delivery={delivery} />
 
               {delivery.status === "requested" && (
                 <div className="flex flex-wrap items-center gap-3">

@@ -340,6 +340,61 @@ const main = async () => {
     `got ${r.status}`,
   );
 
+  // Live trackingggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
+  console.log("\nLive tracking");
+  r = await call("PUT", `/deliveries/${deliveryId}/location`, other.token, {
+    lat: 23.7808,
+    lng: 90.4071,
+  });
+  expect(
+    "Only the assigned volunteer can share a location (404)",
+    r.status === 404,
+    `got ${r.status}`,
+  );
+
+  r = await call("PUT", `/deliveries/${deliveryId}/location`, winner.token, {
+    lat: "abc",
+    lng: 90.4071,
+  });
+  expect(
+    "An invalid location is rejected (400)",
+    r.status === 400,
+    `got ${r.status}`,
+  );
+
+  r = await call("PUT", `/deliveries/${deliveryId}/location`, winner.token, {
+    lat: 23.7808,
+    lng: 90.4071,
+  });
+  expect(
+    "The assigned volunteer shares their location",
+    r.status === 200,
+    `got ${r.status} ${r.data?.message}`,
+  );
+
+  r = await call("GET", `/deliveries/${deliveryId}/track`, donor.token);
+  expect(
+    "Donor tracks the volunteer heading to the pickup",
+    r.status === 200 &&
+      r.data?.data?.active === true &&
+      r.data?.data?.heading === "pickup" &&
+      r.data?.data?.volunteerLocation?.lat === 23.7808,
+    `got ${r.status} ${r.data?.message}`,
+  );
+  const route = r.data?.data?.route;
+  console.log(
+    route
+      ? `        (route: ${route.km} km, about ${route.minutes} min, from ${route.source})`
+      : "        (no route: the address wasn't found on the map, or the map services couldn't be reached)",
+  );
+
+  r = await call("GET", `/deliveries/${deliveryId}/track`, otherNgo.token);
+  expect(
+    "Another NGO can't track this delivery (404)",
+    r.status === 404,
+    `got ${r.status}`,
+  );
+
   // Pickup code
   console.log("\nPickup with OTP");
   r = await call("POST", `/deliveries/${deliveryId}/pickup-code`, ngo.token);
@@ -411,6 +466,12 @@ const main = async () => {
     `got ${saved?.status}`,
   );
 
+  r = await call("GET", `/deliveries/${deliveryId}/track`, ngo.token);
+  expect(
+    "After pickup, the NGO tracks the volunteer heading to them",
+    r.status === 200 && r.data?.data?.heading === "dropoff",
+    `got ${r.status}`,
+  );
   // Handover code
   console.log("\nHandover with OTP");
   r = await call("POST", `/deliveries/${deliveryId}/handover-code`, ngo.token);
@@ -463,6 +524,29 @@ const main = async () => {
   expect(
     "Volunteer has no active delivery any more",
     r.status === 200 && r.data?.data === null,
+  );
+
+  r = await call("GET", `/deliveries/${deliveryId}/track`, ngo.token);
+  expect(
+    "Tracking stops once it's delivered",
+    r.status === 200 && r.data?.data?.active === false,
+    `got ${r.status}`,
+  );
+
+  r = await call("PUT", `/deliveries/${deliveryId}/location`, winner.token, {
+    lat: 23.7808,
+    lng: 90.4071,
+  });
+  expect(
+    "The volunteer can't share a location after delivery (404)",
+    r.status === 404,
+    `got ${r.status}`,
+  );
+
+  const finished = await Delivery.findById(deliveryId);
+  expect(
+    "The volunteer's last location is cleared after delivery",
+    finished?.volunteerLocation?.lat == null,
   );
 
   // Cancel flow on a second listing

@@ -23,6 +23,9 @@ import adminRoutes from "./routes/adminRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
 import matchingRoutes from "./routes/matchingRoutes.js";
 
+import reportRoutes from "./routes/reportRoutes.js";
+import { startMonthlyReportJob } from "./utils/monthlyReportJob.js";
+
 dotenv.config();
 
 // Use Google DNS to ensure MongoDB SRV records resolve correctly
@@ -66,6 +69,7 @@ app.use("/uploads", express.static("uploads"));
 app.use("/api/impact", impactRoutes);
 app.use("/api/verification", verificationRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/reports", reportRoutes);
 
 // Dashboard routes
 app.use("/api/dashboard", dashboardRoutes);
@@ -112,6 +116,7 @@ const startServer = async () => {
     await connectDB();
     await seedSampleFoodListings();
     await seedDemoAdmin();
+    startMonthlyReportJob();
 
     const PORT = process.env.PORT || 5000;
 

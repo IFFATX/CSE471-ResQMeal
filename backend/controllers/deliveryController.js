@@ -11,6 +11,7 @@ import {
   claimToDeliveryFields,
   updateListing,
 } from "../utils/deliveryIntegration.js";
+import { geocode, getRoute, isPoint } from "../utils/routing.js";
 
 // Settings
 const OTP_VALID_MINUTES = 10;
@@ -594,6 +595,14 @@ export const verifyDeliveryOTP = async (req, res) => {
     } else {
       delivery.handoverVerifiedAt = verifiedAt;
       delivery.status = "delivered";
+
+      // Stop sharing the volunteer's location once the food is delivered
+      delivery.volunteerLocation = {
+        lat: null,
+        lng: null,
+        accuracy: null,
+        updatedAt: null,
+      };
     }
 
     // A code can only be used once
@@ -634,6 +643,214 @@ export const verifyDeliveryOTP = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to verify delivery code.",
+    });
+  }
+};
+
+// ---------------------------------------------------------------------------
+// LIVE TRACKING (Member-4): the donor and NGO follow the volunteer on a map
+// ---------------------------------------------------------------------------
+
+const ACTIVE_STATUSES = ["assigned", "picked_up"];
+
+const pointOf = (point) => {
+  return isPoint(point) ? { lat: point.lat, lng: point.lng } : null;
+};
+
+const toNumber = (value) => {
+  return value === null || value === undefined || value === ""
+    ? NaN
+    : Number(value);
+};
+
+// Map points for the pickup and drop-off addresses: found once, then saved
+const findDeliveryPoints = async (delivery) => {
+  const points = {
+    pickup: pointOf(delivery.pickupPoint),
+    dropoff: pointOf(delivery.dropoffPoint),
+  };
+  const updates = {};
+
+  if (!points.pickup && delivery.pickupAddress) {
+    points.pickup = await geocode(delivery.pickupAddress);
+    if (points.pickup) updates.pickupPoint = points.pickup;
+  }
+
+  if (!points.dropoff && delivery.dropoffAddress) {
+    points.dropoff = await geocode(delivery.dropoffAddress);
+    if (points.dropoff) updates.dropoffPoint = points.dropoff;
+  }
+
+  if (Object.keys(updates).length > 0) {
+    await Delivery.updateOne({ _id: delivery._id }, { $set: updates });
+  }
+
+  return points;
+};
+
+// API 11: VOLUNTEER SHARES THEIR LIVE LOCATION (only during an active delivery)
+// PUT /api/deliveries/:id/location   (volunteer)
+// Body: { lat, lng, accuracy? }
+export const updateVolunteerLocation = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const body = req.body || {};
+    const lat = toNumber(body.lat);
+    const lng = toNumber(body.lng);
+    const accuracy = toNumber(body.accuracy);
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid delivery ID.",
+      });
+    }
+
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      Math.abs(lat) > 90 ||
+      Math.abs(lng) > 180
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Send a valid location (lat and lng).",
+      });
+    }
+
+    // Only the assigned volunteer, and only while the delivery is active
+    const delivery = await Delivery.findOneAndUpdate(
+      { _id: id, volunteer: req.user._id, status: { $in: ACTIVE_STATUSES } },
+      {
+        $set: {
+          volunteerLocation: {
+            lat,
+            lng,
+            accuracy: Number.isFinite(accuracy) ? accuracy : null,
+            updatedAt: new Date(),
+          },
+        },
+      },
+      { returnDocument: "after" },
+    );
+
+    if (!delivery) {
+      return res.status(404).json({
+        success: false,
+        message:
+          "You can only share your location for your own active delivery.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Location updated.",
+      data: { updatedAt: delivery.volunteerLocation.updatedAt },
+    });
+  } catch (error) {
+    console.error("Update Location Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to update location.",
+    });
+  }
+};
+
+// API 12: TRACK AN ACTIVE DELIVERY (volunteer's location, route and ETA)
+// GET /api/deliveries/:id/track   (this delivery's donor, NGO or volunteer)
+export const getDeliveryTracking = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid delivery ID.",
+      });
+    }
+
+    // Only people on this delivery can track it
+    const roleField = {
+      donor: "donor",
+      ngo: "ngo",
+      volunteer: "volunteer",
+    }[req.user.role];
+
+    const delivery = await Delivery.findOne({
+      _id: id,
+      [roleField]: req.user._id,
+    }).populate("volunteer", "name phone");
+
+    if (!delivery) {
+      return res.status(404).json({
+        success: false,
+        message: "Delivery not found.",
+      });
+    }
+
+    if (!ACTIVE_STATUSES.includes(delivery.status)) {
+      return res.status(200).json({
+        success: true,
+        message: "Tracking is only available while a volunteer is on the way.",
+        data: { active: false, status: delivery.status },
+      });
+    }
+
+    const points = await findDeliveryPoints(delivery);
+    const volunteerPoint = pointOf(delivery.volunteerLocation);
+
+    // Before pickup the volunteer is heading to the donor; after pickup, to the NGO
+    const heading = delivery.status === "assigned" ? "pickup" : "dropoff";
+    const destination = heading === "pickup" ? points.pickup : points.dropoff;
+
+    let route = null;
+
+    if (volunteerPoint && destination) {
+      const result = await getRoute([volunteerPoint, destination], {
+        withPath: true,
+      });
+
+      if (result) {
+        route = {
+          path: result.path,
+          km: Math.round(result.km * 10) / 10,
+          minutes: Math.max(1, Math.round(result.minutes)),
+          eta: new Date(Date.now() + result.minutes * 60 * 1000),
+          source: result.source,
+        };
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: volunteerPoint
+        ? "Tracking retrieved successfully."
+        : "Waiting for the volunteer's location.",
+      data: {
+        active: true,
+        status: delivery.status,
+        heading,
+        volunteer: delivery.volunteer
+          ? { name: delivery.volunteer.name, phone: delivery.volunteer.phone }
+          : null,
+        volunteerLocation: volunteerPoint
+          ? {
+              ...volunteerPoint,
+              updatedAt: delivery.volunteerLocation.updatedAt,
+            }
+          : null,
+        pickup: { address: delivery.pickupAddress, point: points.pickup },
+        dropoff: { address: delivery.dropoffAddress, point: points.dropoff },
+        route,
+      },
+    });
+  } catch (error) {
+    console.error("Tracking Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve tracking.",
     });
   }
 };

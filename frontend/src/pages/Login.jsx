@@ -4,7 +4,7 @@ import { useTheme } from "../context/ThemeContext";
 
 function Login() {
   const navigate = useNavigate();
-  const { setThemePreference } = useTheme();
+  const { applyUserTheme } = useTheme();
 
   const [formData, setFormData] = useState({
     email: "",
@@ -60,9 +60,8 @@ function Login() {
       // Save logged-in user information
       sessionStorage.setItem("user", JSON.stringify(data.user));
 
-      // Restore user's saved theme preference
-      const savedTheme = data.user.preferences?.theme || "light";
-      setThemePreference(savedTheme);
+      // Use the account's saved theme (or save the current one if it has none yet)
+      applyUserTheme(data.user);
 
       // Redirect to common dashboard
       navigate("/dashboard", { replace: true });

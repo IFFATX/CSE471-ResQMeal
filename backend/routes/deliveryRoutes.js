@@ -13,6 +13,8 @@ import {
   createPickupCode,
   createHandoverCode,
   verifyDeliveryOTP,
+  updateVolunteerLocation,
+  getDeliveryTracking,
 } from "../controllers/deliveryController.js";
 
 const router = express.Router();
@@ -51,5 +53,19 @@ router.post("/:id/handover-code", authorizeRoles("ngo"), createHandoverCode);
 
 // API 10: Volunteer verifies the pickup or handover code
 router.post("/:id/verify-otp", authorizeRoles("volunteer"), verifyDeliveryOTP);
+
+// API 11: Volunteer shares their live location during an active delivery
+router.put(
+  "/:id/location",
+  authorizeRoles("volunteer"),
+  updateVolunteerLocation,
+);
+
+// API 12: Donor, NGO or volunteer tracks an active delivery (location, route, ETA)
+router.get(
+  "/:id/track",
+  authorizeRoles("donor", "ngo", "volunteer"),
+  getDeliveryTracking,
+);
 
 export default router;

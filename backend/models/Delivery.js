@@ -108,6 +108,25 @@ const deliverySchema = new mongoose.Schema(
       default: null,
     },
 
+    // Live tracking: the volunteer's latest location during an active delivery
+    volunteerLocation: {
+      lat: { type: Number, default: null },
+      lng: { type: Number, default: null },
+      accuracy: { type: Number, default: null },
+      updatedAt: { type: Date, default: null },
+    },
+
+    // Map points for the pickup and drop-off addresses (found once, then kept)
+    pickupPoint: {
+      lat: { type: Number, default: null },
+      lng: { type: Number, default: null },
+    },
+
+    dropoffPoint: {
+      lat: { type: Number, default: null },
+      lng: { type: Number, default: null },
+    },
+
     // OTP verification (hashes are never sent in responses)
     pickupOtpHash: {
       type: String,

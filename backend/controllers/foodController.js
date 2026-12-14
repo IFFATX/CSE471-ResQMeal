@@ -1,5 +1,126 @@
 import mongoose from "mongoose";
 import FoodListing from "../models/FoodListing.js";
+import Claim from "../models/Claim.js";
+import Delivery from "../models/Delivery.js";
+
+const activeListingStatuses = ["available", "Available", "claimed", "Claimed"];
+
+export const expireFoodListings = async (now = new Date()) => {
+  const expiredListings = await FoodListing.find({
+    status: { $in: activeListingStatuses },
+    expiryTime: { $lte: now },
+  })
+    .select("_id")
+    .lean();
+
+  if (expiredListings.length === 0) return 0;
+
+  const listingIds = expiredListings.map((listing) => listing._id);
+  const activeDeliveries = await Delivery.find({
+    listing: { $in: listingIds },
+    status: { $in: ["requested", "assigned", "picked_up"] },
+  })
+    .select("listing")
+    .lean();
+  const inProgressListingIds = new Set(
+    activeDeliveries.map((delivery) => String(delivery.listing)),
+  );
+  const expiringListingIds = listingIds.filter(
+    (id) => !inProgressListingIds.has(String(id)),
+  );
+  if (expiringListingIds.length === 0) return 0;
+
+  const result = await FoodListing.updateMany(
+    {
+      _id: { $in: expiringListingIds },
+      status: { $in: activeListingStatuses },
+      expiryTime: { $lte: now },
+    },
+    { $set: { status: "expired" } },
+  );
+
+  await Claim.updateMany(
+    { foodListingId: { $in: expiringListingIds }, status: "Pending" },
+    { $set: { status: "Rejected" } },
+  );
+  await Claim.updateMany(
+    { foodListingId: { $in: expiringListingIds }, status: "Confirmed" },
+    { $set: { status: "Cancelled" } },
+  );
+
+  return result.modifiedCount;
+};
+
+const getListingSchedule = (body, listing) => {
+  const pickupStart = new Date(body.pickupStart ?? listing.pickupStart);
+  const pickupEnd = new Date(body.pickupEnd ?? listing.pickupEnd);
+  const expiryTime = new Date(body.expiryTime ?? listing.expiryTime);
+
+  if ([pickupStart, pickupEnd, expiryTime].some((date) => Number.isNaN(date.getTime()))) {
+    return { error: "Pickup and expiry dates must be valid." };
+  }
+  if (pickupEnd <= pickupStart) {
+    return { error: "Pickup end time must be after the start time." };
+  }
+  if (expiryTime < pickupEnd || expiryTime <= new Date()) {
+    return { error: "Expiry time must be in the future and on or after pickup end." };
+  }
+
+  return { pickupStart, pickupEnd, expiryTime };
+};
+
+const applyListingUpdates = (listing, body, schedule) => {
+  if (Object.hasOwn(body, "foodName")) {
+    const foodName = String(body.foodName).trim();
+    if (!foodName) return "Food name is required.";
+    listing.foodName = foodName;
+  }
+
+  if (Object.hasOwn(body, "foodType")) {
+    const foodType = String(body.foodType).toLowerCase();
+    if (!["veg", "non-veg"].includes(foodType)) {
+      return "Food type must be 'veg' or 'non-veg'.";
+    }
+    listing.foodType = foodType;
+  }
+
+  if (Object.hasOwn(body, "servings")) {
+    const servings = Number(body.servings);
+    if (!Number.isInteger(servings) || servings < 1) {
+      return "Servings must be a whole number of at least 1.";
+    }
+    listing.servings = servings;
+    listing.servingsCount = servings;
+    listing.quantity = `${servings} servings`;
+  }
+
+  if (Object.hasOwn(body, "description")) {
+    listing.description = String(body.description).trim();
+  }
+
+  listing.pickupStart = schedule.pickupStart;
+  listing.pickupEnd = schedule.pickupEnd;
+  listing.expiryTime = schedule.expiryTime;
+  listing.pickupWindow = `${schedule.pickupStart.toISOString()} - ${schedule.pickupEnd.toISOString()}`;
+  listing.pickupDeadline = schedule.pickupEnd.toISOString();
+};
+
+const getOwnedListing = async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    res.status(400).json({ message: "Invalid listing id." });
+    return null;
+  }
+
+  const listing = await FoodListing.findOne({
+    _id: req.params.id,
+    donor: req.user._id,
+  });
+  if (!listing) {
+    res.status(404).json({ message: "Food listing not found." });
+    return null;
+  }
+  return listing;
+};
 
 // API 1: POST /api/food  -> donor posts a surplus food listing
 export const createFoodListing = async (req, res) => {
@@ -67,6 +188,7 @@ export const createFoodListing = async (req, res) => {
 // API 2: GET /api/food  -> all available (not expired) listings
 export const getAvailableListings = async (req, res) => {
   try {
+    await expireFoodListings();
     const listings = await FoodListing.find({ status: { $in: ["available", "Available"] }, expiryTime: { $gt: new Date() } })
       .populate("donor", "name email")
       .sort({ createdAt: -1 });
@@ -80,10 +202,85 @@ export const getAvailableListings = async (req, res) => {
 // API 3: GET /api/food/my-listings  -> listings posted by the logged-in donor
 export const getMyListings = async (req, res) => {
   try {
+    await expireFoodListings();
     const listings = await FoodListing.find({ donor: req.user._id }).sort({ createdAt: -1 });
     res.status(200).json({ count: listings.length, listings });
   } catch (error) {
     res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+export const updateFoodListing = async (req, res) => {
+  try {
+    await expireFoodListings();
+    const listing = await getOwnedListing(req, res);
+    if (!listing) return;
+    if (!["available", "Available"].includes(listing.status)) {
+      return res.status(409).json({ message: "Only available listings can be edited." });
+    }
+
+    const editableFields = ["foodName", "foodType", "servings", "description", "pickupStart", "pickupEnd", "expiryTime"];
+    if (!editableFields.some((field) => Object.hasOwn(req.body, field))) {
+      return res.status(400).json({ message: "Provide at least one listing field to update." });
+    }
+
+    const schedule = getListingSchedule(req.body, listing);
+    if (schedule.error) return res.status(400).json({ message: schedule.error });
+    const updateError = applyListingUpdates(listing, req.body, schedule);
+    if (updateError) return res.status(400).json({ message: updateError });
+
+    await listing.save();
+    return res.status(200).json({ message: "Food listing updated successfully.", listing });
+  } catch (error) {
+    return res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+export const cancelFoodListing = async (req, res) => {
+  try {
+    await expireFoodListings();
+    const listing = await getOwnedListing(req, res);
+    if (!listing) return;
+    if (!["available", "Available"].includes(listing.status)) {
+      return res.status(409).json({ message: "Only available listings can be cancelled." });
+    }
+
+    listing.status = "cancelled";
+    await listing.save();
+    await Claim.updateMany(
+      { foodListingId: listing._id, status: "Pending" },
+      { $set: { status: "Cancelled" } },
+    );
+
+    return res.status(200).json({ message: "Food listing cancelled successfully.", listing });
+  } catch (error) {
+    return res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+export const repostFoodListing = async (req, res) => {
+  try {
+    await expireFoodListings();
+    const listing = await getOwnedListing(req, res);
+    if (!listing) return;
+    if (!["expired", "cancelled"].includes(listing.status)) {
+      return res.status(409).json({ message: "Only expired or cancelled listings can be reposted." });
+    }
+
+    if (!req.body.pickupStart || !req.body.pickupEnd || !req.body.expiryTime) {
+      return res.status(400).json({ message: "New pickup and expiry times are required to repost." });
+    }
+    const schedule = getListingSchedule(req.body, listing);
+    if (schedule.error) return res.status(400).json({ message: schedule.error });
+    const updateError = applyListingUpdates(listing, req.body, schedule);
+    if (updateError) return res.status(400).json({ message: updateError });
+
+    listing.status = "available";
+    await listing.save();
+
+    return res.status(200).json({ message: "Food listing reposted successfully.", listing });
+  } catch (error) {
+    return res.status(500).json({ message: "Server error", error: error.message });
   }
 };
 

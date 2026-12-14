@@ -55,11 +55,16 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
 
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All food types')
-  const [sortBy, setSortBy] = useState('nearest')
+  const [foodType, setFoodType] = useState('all')
+  const [minServings, setMinServings] = useState('')
+  const [expiringSoon, setExpiringSoon] = useState(false)
+  const [sortBy, setSortBy] = useState('expiry')
+  const [userLocation, setUserLocation] = useState(null)
 
   const [loading, setLoading] = useState(true)
   const [actionId, setActionId] = useState(null)
   const [feedback, setFeedback] = useState({ text: '', type: '' })
+  const [currentTime, setCurrentTime] = useState(0)
 
   const fetchData = async () => {
     try {
@@ -80,10 +85,11 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
         reviewRes.json(),
       ])
 
+      setCurrentTime(Date.now())
       if (availRes.ok && Array.isArray(availJson.data)) {
         setAvailableListings(availJson.data)
-        if (!selectedId && availJson.data.length > 0) {
-          setSelectedId(availJson.data[0]._id)
+        if (availJson.data.length > 0) {
+          setSelectedId((current) => current || availJson.data[0]._id)
         }
       }
       if (claimedRes.ok && Array.isArray(claimedJson.data)) {
@@ -104,25 +110,68 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
   }
 
   useEffect(() => {
+    // This effect intentionally synchronizes server-owned listing data.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchData()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [category])
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   const filteredAvailable = useMemo(() => {
     const q = search.trim().toLowerCase()
+    const now = currentTime
     const list = availableListings.filter((item) => {
-      if (!q) return true
-      return (
+      const matchesSearch = !q || (
         item.foodName?.toLowerCase().includes(q) ||
         item.donorName?.toLowerCase().includes(q) ||
-        item.pickupLocation?.toLowerCase().includes(q)
+        item.pickupLocation?.toLowerCase().includes(q) ||
+        item.pickupAddress?.toLowerCase().includes(q)
       )
+      const matchesType = foodType === 'all' || item.foodType === foodType
+      const matchesServings =
+        !minServings || Number(item.servingsCount || item.servings || 0) >= Number(minServings)
+      const expiry = new Date(item.expiryTime).getTime()
+      const matchesNotExpired = !Number.isFinite(expiry) || expiry > now
+      const matchesExpiry =
+        !expiringSoon || (Number.isFinite(expiry) && expiry > now && expiry <= now + 6 * 60 * 60 * 1000)
+      return matchesSearch && matchesType && matchesServings && matchesNotExpired && matchesExpiry
     })
 
     if (sortBy === 'servings') {
       return [...list].sort((a, b) => (b.servingsCount || 0) - (a.servingsCount || 0))
     }
+    if (sortBy === 'expiry') {
+      return [...list].sort((a, b) => {
+        const aExpiry = new Date(a.expiryTime).getTime()
+        const bExpiry = new Date(b.expiryTime).getTime()
+        return (Number.isFinite(aExpiry) ? aExpiry : Infinity) -
+          (Number.isFinite(bExpiry) ? bExpiry : Infinity)
+      })
+    }
+    if (sortBy === 'distance' && userLocation) {
+      const distanceFromUser = (item) => {
+        const coordinates = item.location?.coordinates
+        if (!Array.isArray(coordinates) || coordinates.length !== 2) return Infinity
+        const [lng, lat] = coordinates.map(Number)
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return Infinity
+        const radians = (value) => (value * Math.PI) / 180
+        const dLat = radians(lat - userLocation.lat)
+        const dLng = radians(lng - userLocation.lng)
+        const a =
+          Math.sin(dLat / 2) ** 2 +
+          Math.cos(radians(userLocation.lat)) *
+            Math.cos(radians(lat)) *
+            Math.sin(dLng / 2) ** 2
+        return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+      }
+      return [...list].sort((a, b) => distanceFromUser(a) - distanceFromUser(b))
+    }
     return list
-  }, [availableListings, search, sortBy])
+  }, [availableListings, currentTime, expiringSoon, foodType, minServings, search, sortBy, userLocation])
 
   const pendingNgoClaims = useMemo(
     () => ngoClaims.filter((c) => c.status === 'Pending'),
@@ -139,6 +188,21 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
   )
 
   const latestConfirmed = confirmedNgoClaims[0]
+
+  const handleUseMyLocation = () => {
+    if (!navigator.geolocation) {
+      setFeedback({ text: 'Location services are not available in this browser.', type: 'error' })
+      return
+    }
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setUserLocation({ lat: coords.latitude, lng: coords.longitude })
+        setFeedback({ text: 'Distance sorting is using your current location.', type: 'success' })
+      },
+      () => setFeedback({ text: 'Could not access your location. Allow location access and try again.', type: 'error' }),
+      { enableHighAccuracy: true, timeout: 10000 }
+    )
+  }
 
   const handleRequestClaim = async (listing) => {
     setActionId(listing._id)
@@ -447,14 +511,15 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
             {/* AVAILABLE FOOD TAB */}
             {activeTab === 'available' && (
               <>
-                <div className="flex flex-col sm:flex-row gap-2.5">
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex flex-col sm:flex-row gap-2.5">
                   <div className="flex-1 bg-[#fffcf5] border border-[#d4cab5] rounded-[12px] px-3.5 h-[46px] flex items-center gap-2.5">
                     <img src="/assets/figma/search.svg" alt="" className="w-[18px] h-[18px]" />
                     <input
                       type="text"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
-                      placeholder="Search food or donor"
+                      placeholder="Search food, donor, or location"
                       className="w-full bg-transparent text-[13px] text-[#25251f] placeholder:text-[#7b7c6f] focus:outline-none"
                     />
                   </div>
@@ -470,16 +535,63 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
                     <option value="Vegetarian">Vegetarian</option>
                   </select>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSortBy((prev) => (prev === 'nearest' ? 'servings' : 'nearest'))
-                    }
-                    className="bg-[#fffcf5] border border-[#d4cab5] rounded-[12px] px-3.5 h-[46px] flex items-center gap-2 text-[13px] text-[#25251f] cursor-pointer hover:bg-[#e3ecdd]/40"
+                  <select
+                    value={foodType}
+                    onChange={(e) => setFoodType(e.target.value)}
+                    aria-label="Filter by food type"
+                    className="bg-[#fffcf5] border border-[#d4cab5] rounded-[12px] px-3.5 h-[46px] text-[13px] text-[#25251f] focus:outline-none"
                   >
-                    <img src="/assets/figma/arrow-up-down.svg" alt="" className="w-4 h-4" />
-                    <span>{sortBy === 'nearest' ? 'Nearest first' : 'Most servings'}</span>
-                  </button>
+                    <option value="all">Veg and non-veg</option>
+                    <option value="veg">Vegetarian</option>
+                    <option value="non-veg">Non-vegetarian</option>
+                  </select>
+
+                  <select
+                    value={sortBy}
+                    onChange={(e) => {
+                      setSortBy(e.target.value)
+                      if (e.target.value === 'distance' && !userLocation) handleUseMyLocation()
+                    }}
+                    aria-label="Sort available food"
+                    className="bg-[#fffcf5] border border-[#d4cab5] rounded-[12px] px-3.5 h-[46px] text-[13px] text-[#25251f] focus:outline-none"
+                  >
+                    <option value="expiry">Soonest expiry</option>
+                    <option value="distance">Nearest distance</option>
+                    <option value="servings">Most servings</option>
+                  </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-2 bg-[#fffcf5] border border-[#d4cab5] rounded-[12px] px-3.5 h-[42px] text-[13px] text-[#25251f]">
+                      Minimum servings
+                      <input
+                        type="number"
+                        min="1"
+                        value={minServings}
+                        onChange={(e) => setMinServings(e.target.value)}
+                        className="w-20 bg-transparent focus:outline-none"
+                        aria-label="Minimum servings"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 px-2 text-[13px] text-[#25251f]">
+                      <input
+                        type="checkbox"
+                        checked={expiringSoon}
+                        onChange={(e) => setExpiringSoon(e.target.checked)}
+                        className="accent-[#227a47]"
+                      />
+                      Expiring within 6 hours
+                    </label>
+                    {sortBy === 'distance' && !userLocation && (
+                      <button
+                        type="button"
+                        onClick={handleUseMyLocation}
+                        className="text-[13px] font-semibold text-[#227a47] hover:underline"
+                      >
+                        Use my location
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {loading ? (

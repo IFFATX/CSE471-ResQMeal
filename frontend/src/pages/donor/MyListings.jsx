@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
 import {
+  Ban,
   CirclePlus,
   Clock,
   CalendarClock,
@@ -11,10 +12,13 @@ import {
   ImageIcon,
   PackageOpen,
   CircleAlert,
+  Pencil,
+  RotateCcw,
+  Save,
+  X,
 } from 'lucide-react'
 
-// Backend address (same as Login / Register)
-const API_URL = 'http://localhost:5000'
+const API_URL = import.meta.env.VITE_API_URL || ''
 
 const cardStyle = `
   bg-[#FFFCF5] dark:bg-[#202923]
@@ -32,6 +36,7 @@ const STATUS = {
   picked_up: { label: 'Picked up', style: 'bg-purple-100 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300' },
   delivered: { label: 'Delivered', style: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300' },
   expired: { label: 'Expired', style: 'bg-[#ECEAE6] text-[#5F5A52] dark:bg-[#293A30] dark:text-[#A8B5A9]' },
+  cancelled: { label: 'Cancelled', style: 'bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300' },
 }
 
 const formatTime = (value) =>
@@ -45,10 +50,21 @@ const formatTime = (value) =>
 
 // An "available" listing whose expiry time has passed is shown as expired
 const getStatus = (listing) => {
-  if (listing.status === 'available' && new Date(listing.expiryTime) <= new Date()) {
+  if (
+    ['available', 'claimed'].includes(listing.status) &&
+    listing.expiryTime &&
+    new Date(listing.expiryTime) <= new Date()
+  ) {
     return STATUS.expired
   }
   return STATUS[listing.status] || STATUS.available
+}
+
+const toDateTimeInput = (value) => {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
 
 function MyListings() {
@@ -60,8 +76,38 @@ function MyListings() {
   const isDonor = user?.role?.toLowerCase() === 'donor'
 
   const [listings, setListings] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(isDonor)
   const [error, setError] = useState('')
+  const [feedback, setFeedback] = useState({ text: '', type: '' })
+  const [editingId, setEditingId] = useState(null)
+  const [editMode, setEditMode] = useState('edit')
+  const [editForm, setEditForm] = useState({})
+  const [actionId, setActionId] = useState(null)
+
+  const loadListings = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true)
+    try {
+      const response = await fetch(`${API_URL}/api/food/my-listings`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Could not load your listings.')
+      }
+      setListings(
+        (data.listings || []).map((item) => {
+          const status = String(item.status || 'available').toLowerCase()
+          return { ...item, status: status === 'completed' ? 'delivered' : status }
+        })
+      )
+      setError('')
+    } catch (err) {
+      setError(err.message || 'Unable to connect to the server. Please try again.')
+    } finally {
+      setLoading(false)
+    }
+  }, [token])
 
   useEffect(() => {
     if (!token) {
@@ -69,35 +115,84 @@ function MyListings() {
       return
     }
     if (!isDonor) {
-      setLoading(false)
+      return
+    }
+    // Load donor-owned listings as the effect's external data synchronization.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadListings()
+  }, [token, isDonor, navigate, loadListings])
+
+  const startEditing = (listing, mode) => {
+    setEditingId(listing._id)
+    setEditMode(mode)
+    setEditForm({
+      foodName: listing.foodName || '',
+      foodType: listing.foodType || 'veg',
+      servings: String(listing.servings ?? listing.servingsCount ?? ''),
+      pickupStart: toDateTimeInput(listing.pickupStart),
+      pickupEnd: toDateTimeInput(listing.pickupEnd),
+      expiryTime: toDateTimeInput(listing.expiryTime),
+      description: listing.description || '',
+    })
+    setFeedback({ text: '', type: '' })
+  }
+
+  const handleEditSubmit = async (event) => {
+    event.preventDefault()
+    if (!editForm.foodName.trim() || !Number.isInteger(Number(editForm.servings)) || Number(editForm.servings) < 1) {
+      setFeedback({ text: 'Enter a food name and a whole number of servings.', type: 'error' })
+      return
+    }
+    if (!editForm.pickupStart || !editForm.pickupEnd || !editForm.expiryTime) {
+      setFeedback({ text: 'Set the pickup window and expiry time.', type: 'error' })
       return
     }
 
-    const loadListings = async () => {
-      try {
-        const response = await fetch(`${API_URL}/api/food/my-listings`, {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-        const data = await response.json()
-
-        if (!response.ok) {
-          throw new Error(data.message || 'Could not load your listings.')
+    setActionId(editingId)
+    try {
+      const isRepost = editMode === 'repost'
+      const response = await fetch(
+        `${API_URL}/api/food/${editingId}${isRepost ? '/repost' : ''}`,
+        {
+          method: isRepost ? 'POST' : 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(editForm),
         }
-        setListings(
-          (data.listings || []).map((item) => {
-            const status = String(item.status || 'available').toLowerCase()
-            return { ...item, status: status === 'completed' ? 'delivered' : status }
-          })
-        )
-      } catch (err) {
-        setError(err.message || 'Unable to connect to the server. Please try again.')
-      } finally {
-        setLoading(false)
-      }
+      )
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.message || 'Could not save this listing.')
+      setFeedback({ text: data.message, type: 'success' })
+      setEditingId(null)
+      await loadListings(false)
+    } catch (err) {
+      setFeedback({ text: err.message || 'Unable to save this listing.', type: 'error' })
+    } finally {
+      setActionId(null)
     }
+  }
 
-    loadListings()
-  }, [token, isDonor, navigate])
+  const handleCancelListing = async (listing) => {
+    if (!window.confirm(`Cancel the listing for ${listing.foodName}?`)) return
+    setActionId(listing._id)
+    setFeedback({ text: '', type: '' })
+    try {
+      const response = await fetch(`${API_URL}/api/food/${listing._id}/cancel`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.message || 'Could not cancel this listing.')
+      setFeedback({ text: data.message, type: 'success' })
+      await loadListings(false)
+    } catch (err) {
+      setFeedback({ text: err.message || 'Unable to cancel this listing.', type: 'error' })
+    } finally {
+      setActionId(null)
+    }
+  }
 
   if (!isDonor && !loading) {
     return (
@@ -156,6 +251,19 @@ function MyListings() {
           className="p-4 rounded-xl text-sm bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800"
         >
           {error}
+        </div>
+      )}
+
+      {feedback.text && (
+        <div
+          role="status"
+          className={`p-4 rounded-xl text-sm border ${
+            feedback.type === 'success'
+              ? 'bg-green-100 dark:bg-green-950 text-green-700 dark:text-green-300 border-green-200 dark:border-green-800'
+              : 'bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
+          }`}
+        >
+          {feedback.text}
         </div>
       )}
 
@@ -245,6 +353,124 @@ function MyListings() {
                       Posted {formatTime(listing.createdAt)}
                     </p>
                   </div>
+
+                  <div className="px-5 pb-5 flex flex-wrap gap-2">
+                    {listing.status === 'available' && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={actionId === listing._id}
+                          onClick={() => startEditing(listing, 'edit')}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg border border-[#DED3BF] dark:border-[#3D4A40] text-sm font-semibold text-[#237A45] dark:text-[#A5D6A7] disabled:opacity-50"
+                        >
+                          <Pencil size={15} /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={actionId === listing._id}
+                          onClick={() => handleCancelListing(listing)}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg border border-red-200 text-sm font-semibold text-red-700 dark:text-red-300 disabled:opacity-50"
+                        >
+                          <Ban size={15} /> Cancel
+                        </button>
+                      </>
+                    )}
+                    {['expired', 'cancelled'].includes(listing.status) && (
+                      <button
+                        type="button"
+                        disabled={actionId === listing._id}
+                        onClick={() => startEditing(listing, 'repost')}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg border border-[#DED3BF] dark:border-[#3D4A40] text-sm font-semibold text-[#237A45] dark:text-[#A5D6A7] disabled:opacity-50"
+                      >
+                        <RotateCcw size={15} /> Repost
+                      </button>
+                    )}
+                  </div>
+
+                  {editingId === listing._id && (
+                    <form onSubmit={handleEditSubmit} className="border-t border-[#E8DDC9] dark:border-[#3D4A40] p-5 space-y-3">
+                      <h3 className={`font-bold ${headingStyle}`}>
+                        {editMode === 'repost' ? 'Repost listing' : 'Edit listing'}
+                      </h3>
+                      <label className={`block text-sm ${descriptionStyle}`}>
+                        Food name
+                        <input
+                          required
+                          value={editForm.foodName}
+                          onChange={(event) => setEditForm((current) => ({ ...current, foodName: event.target.value }))}
+                          className="mt-1 w-full rounded-lg border border-[#DED3BF] dark:border-[#3D4A40] bg-white dark:bg-[#293A30] px-3 py-2"
+                        />
+                      </label>
+                      <div className="grid grid-cols-2 gap-3">
+                        <label className={`block text-sm ${descriptionStyle}`}>
+                          Food type
+                          <select
+                            value={editForm.foodType}
+                            onChange={(event) => setEditForm((current) => ({ ...current, foodType: event.target.value }))}
+                            className="mt-1 w-full rounded-lg border border-[#DED3BF] dark:border-[#3D4A40] bg-white dark:bg-[#293A30] px-3 py-2"
+                          >
+                            <option value="veg">Veg</option>
+                            <option value="non-veg">Non-veg</option>
+                          </select>
+                        </label>
+                        <label className={`block text-sm ${descriptionStyle}`}>
+                          Servings
+                          <input
+                            required
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={editForm.servings}
+                            onChange={(event) => setEditForm((current) => ({ ...current, servings: event.target.value }))}
+                            className="mt-1 w-full rounded-lg border border-[#DED3BF] dark:border-[#3D4A40] bg-white dark:bg-[#293A30] px-3 py-2"
+                          />
+                        </label>
+                      </div>
+                      {[
+                        ['pickupStart', 'Pickup starts'],
+                        ['pickupEnd', 'Pickup ends'],
+                        ['expiryTime', 'Expires at'],
+                      ].map(([field, label]) => (
+                        <label key={field} className={`block text-sm ${descriptionStyle}`}>
+                          {label}
+                          <input
+                            required
+                            type="datetime-local"
+                            value={editForm[field]}
+                            onChange={(event) => setEditForm((current) => ({ ...current, [field]: event.target.value }))}
+                            className="mt-1 w-full rounded-lg border border-[#DED3BF] dark:border-[#3D4A40] bg-white dark:bg-[#293A30] px-3 py-2"
+                          />
+                        </label>
+                      ))}
+                      <label className={`block text-sm ${descriptionStyle}`}>
+                        Description
+                        <textarea
+                          value={editForm.description}
+                          onChange={(event) => setEditForm((current) => ({ ...current, description: event.target.value }))}
+                          rows="2"
+                          className="mt-1 w-full rounded-lg border border-[#DED3BF] dark:border-[#3D4A40] bg-white dark:bg-[#293A30] px-3 py-2"
+                        />
+                      </label>
+                      <div className="flex gap-2">
+                        <button
+                          type="submit"
+                          disabled={actionId === listing._id}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#237A45] text-white text-sm font-semibold disabled:opacity-50"
+                        >
+                          <Save size={15} />
+                          {actionId === listing._id ? 'Saving...' : editMode === 'repost' ? 'Repost' : 'Save changes'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={actionId === listing._id}
+                          onClick={() => setEditingId(null)}
+                          className="flex items-center gap-2 px-3 py-2 rounded-lg border border-[#DED3BF] dark:border-[#3D4A40] text-sm font-semibold"
+                        >
+                          <X size={15} /> Close
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </article>
               )
             })}

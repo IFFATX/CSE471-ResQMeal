@@ -1,8 +1,7 @@
 import FoodListing from '../models/FoodListing.js'
 import Claim from '../models/Claim.js'
 import User from '../models/User.js'
-
-const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+import { expireFoodListings } from './foodController.js'
 
 const normalizeStatus = (status) => {
   const s = (status || '').toLowerCase()
@@ -99,7 +98,8 @@ export const seedSampleFoodListings = async () => {
 // @route   GET /api/food/available
 export const getAvailableFoodListings = async (req, res) => {
   try {
-    const { category, search, status } = req.query
+    await expireFoodListings()
+    const { category, foodType, search, status, minServings, expiringSoon, lat, lng, sort } = req.query
     const filter = {}
 
     if (status && status !== 'All') {
@@ -107,6 +107,10 @@ export const getAvailableFoodListings = async (req, res) => {
     } else if (!status) {
       filter.status = { $in: ['Available', 'available'] }
     }
+    if (foodType && !['veg', 'non-veg'].includes(foodType)) {
+      return res.status(400).json({ success: false, message: 'foodType must be veg or non-veg.' })
+    }
+    if (foodType) filter.foodType = foodType
 
     if (category && category !== 'All food types') {
       if (category === 'Vegetarian') {
@@ -146,6 +150,59 @@ export const getAvailableFoodListings = async (req, res) => {
       )
     }
 
+    let minimumServings
+    if (minServings !== undefined && minServings !== '') {
+      minimumServings = Number(minServings)
+      if (!Number.isInteger(minimumServings) || minimumServings < 1) {
+        return res.status(400).json({ success: false, message: 'minServings must be a positive whole number.' })
+      }
+      listings = listings.filter((item) => (item.servingsCount || 0) >= minimumServings)
+    }
+
+    if (expiringSoon === 'true') {
+      const soon = Date.now() + 6 * 60 * 60 * 1000
+      listings = listings.filter((item) => {
+        const expiry = new Date(item.expiryTime).getTime()
+        return Number.isFinite(expiry) && expiry > Date.now() && expiry <= soon
+      })
+    }
+
+    if (sort === 'expiry') {
+      listings.sort((a, b) => {
+        const aExpiry = new Date(a.expiryTime).getTime()
+        const bExpiry = new Date(b.expiryTime).getTime()
+        return (Number.isFinite(aExpiry) ? aExpiry : Infinity) -
+          (Number.isFinite(bExpiry) ? bExpiry : Infinity)
+      })
+    } else if (sort === 'distance') {
+      const fromLat = Number(lat)
+      const fromLng = Number(lng)
+      if (!Number.isFinite(fromLat) || fromLat < -90 || fromLat > 90 ||
+          !Number.isFinite(fromLng) || fromLng < -180 || fromLng > 180) {
+        return res.status(400).json({
+          success: false,
+          message: 'Valid lat and lng are required to sort by distance.',
+        })
+      }
+
+      const distanceFrom = (item) => {
+        const coordinates = item.location?.coordinates
+        if (!Array.isArray(coordinates) || coordinates.length !== 2) return Infinity
+        const [toLng, toLat] = coordinates.map(Number)
+        if (!Number.isFinite(toLat) || !Number.isFinite(toLng)) return Infinity
+        const radians = (value) => (value * Math.PI) / 180
+        const dLat = radians(toLat - fromLat)
+        const dLng = radians(toLng - fromLng)
+        const a =
+          Math.sin(dLat / 2) ** 2 +
+          Math.cos(radians(fromLat)) * Math.cos(radians(toLat)) * Math.sin(dLng / 2) ** 2
+        return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+      }
+      listings.sort((a, b) => distanceFrom(a) - distanceFrom(b))
+    } else if (sort && sort !== 'newest') {
+      return res.status(400).json({ success: false, message: 'sort must be expiry, distance, or newest.' })
+    }
+
     return res.status(200).json({
       success: true,
       count: listings.length,
@@ -163,6 +220,7 @@ export const getAvailableFoodListings = async (req, res) => {
 // @route   POST /api/claims/request
 export const submitFoodClaim = async (req, res) => {
   try {
+    await expireFoodListings()
     const { foodListingId, ngoName, requestedServings, notes } = req.body
     const trimmedNgo = (ngoName || '').trim()
 
@@ -303,6 +361,7 @@ export const getDonorReviewQueue = async (req, res) => {
 // @route   PATCH /api/claims/review or /api/claims/:id/review
 export const reviewClaim = async (req, res) => {
   try {
+    await expireFoodListings()
     const { id } = req.params
     const { status } = req.body
 

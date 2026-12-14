@@ -17,6 +17,7 @@ import mapRoutes from "./routes/mapRoutes.js";
 import { seedSampleFoodListings } from "./controllers/foodClaimController.js";
 
 import foodRoutes from "./routes/foodRoutes.js";
+import { expireFoodListings } from "./controllers/foodController.js";
 import impactRoutes from "./routes/impactRoutes.js";
 import verificationRoutes from "./routes/verificationRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
@@ -112,6 +113,13 @@ const startServer = async () => {
     await connectDB();
     await seedSampleFoodListings();
     await seedDemoAdmin();
+    await expireFoodListings();
+    const listingExpiryTimer = setInterval(() => {
+      expireFoodListings().catch((error) => {
+        console.error("Automatic food listing expiry failed:", error.message);
+      });
+    }, 60_000);
+    listingExpiryTimer.unref();
     startMonthlyReportJob();
 
     const PORT = process.env.PORT || 5000;

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { KeyRound, PackageCheck } from "lucide-react";
 import { deliveryApi, formatTime, useAutoRefresh } from "./deliveryApi";
+import TrackVolunteer from "./LiveTracking";
 import {
   CodeBox,
   DeliveryInfo,
@@ -88,6 +89,7 @@ function DonorDeliveries() {
 
               <StatusSteps status={delivery.status} />
               <DeliveryInfo delivery={delivery} showContacts />
+              <TrackVolunteer delivery={delivery} />
 
               {delivery.status === "requested" && (
                 <p className={`text-sm ${mutedStyle}`}>

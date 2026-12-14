@@ -11,6 +11,9 @@ import {
   Truck,
 } from "lucide-react";
 import { deliveryApi, formatTime, useAutoRefresh } from "./deliveryApi";
+
+import { useShareLocation } from "./useShareLocation";
+import { LocationSharingNote } from "./LiveTracking";
 import {
   DeliveryInfo,
   EmptyState,
@@ -35,6 +38,7 @@ function VolunteerDeliveries() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState({ type: "success", text: "" });
+  const sharing = useShareLocation(active?._id);
 
   const loadAll = useCallback(async () => {
     try {
@@ -133,6 +137,7 @@ function VolunteerDeliveries() {
 
           <StatusSteps status={active.status} />
           <DeliveryInfo delivery={active} showContacts />
+          <LocationSharingNote sharing={sharing} />
 
           <form
             onSubmit={verifyCode}

@@ -210,3 +210,70 @@ export const seedNearbyListings = async (req, res) => {
     })
   }
 }
+
+export const geocodeAddress = async (req, res) => {
+  try {
+    const address = String(req.query.address || '').trim()
+    if (!address) {
+      return res.status(400).json({ success: false, message: 'Address is required.' })
+    }
+
+    const url = new URL('https://nominatim.openstreetmap.org/search')
+    url.searchParams.set('q', address)
+    url.searchParams.set('format', 'jsonv2')
+    url.searchParams.set('limit', '5')
+    const response = await fetch(url, {
+      headers: { 'User-Agent': 'ResQMeal/1.0 (academic project)' },
+    })
+    if (!response.ok) throw new Error('Geocoding service unavailable.')
+
+    const results = await response.json()
+    return res.status(200).json({
+      success: true,
+      data: results.map((item) => ({
+        label: item.display_name,
+        lat: Number(item.lat),
+        lng: Number(item.lon),
+      })),
+    })
+  } catch (error) {
+    return res.status(502).json({ success: false, message: error.message })
+  }
+}
+
+export const reverseGeocode = async (req, res) => {
+  try {
+    const lat = Number(req.query.lat)
+    const lng = Number(req.query.lng)
+    if (
+      !Number.isFinite(lat) ||
+      lat < -90 ||
+      lat > 90 ||
+      !Number.isFinite(lng) ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid latitude and longitude are required.',
+      })
+    }
+
+    const url = new URL('https://nominatim.openstreetmap.org/reverse')
+    url.searchParams.set('lat', String(lat))
+    url.searchParams.set('lon', String(lng))
+    url.searchParams.set('format', 'jsonv2')
+    const response = await fetch(url, {
+      headers: { 'User-Agent': 'ResQMeal/1.0 (academic project)' },
+    })
+    if (!response.ok) throw new Error('Reverse geocoding service unavailable.')
+
+    const result = await response.json()
+    if (!result.display_name) {
+      return res.status(404).json({ success: false, message: 'No address was found for this map location.' })
+    }
+    return res.status(200).json({ success: true, address: result.display_name })
+  } catch (error) {
+    return res.status(502).json({ success: false, message: error.message })
+  }
+}

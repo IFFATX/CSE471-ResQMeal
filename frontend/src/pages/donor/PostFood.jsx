@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
 
 import {
   Utensils,
@@ -78,11 +80,97 @@ function PostFood() {
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
   const [messageType, setMessageType] = useState('')
+  const [addressSuggestions, setAddressSuggestions] = useState([])
+  const [pickupLocation, setPickupLocation] = useState(null)
+  const mapElementRef = useRef(null)
+  const mapRef = useRef(null)
+  const markerRef = useRef(null)
+  const selectedAddressRef = useRef('')
+  const suggestionsAddressRef = useRef('')
+  const addressQueryRef = useRef('')
+  const reverseGeocodeRequestRef = useRef(0)
 
   // Not logged in -> go to login page
   useEffect(() => {
     if (!token) navigate('/login', { replace: true })
   }, [token, navigate])
+
+  useEffect(() => {
+    if (!mapElementRef.current || mapRef.current) return
+
+    const map = L.map(mapElementRef.current).setView([23.7732, 90.4247], 12)
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
+      maxZoom: 19,
+    }).addTo(map)
+    map.on('click', async ({ latlng }) => {
+      const location = { type: 'Point', coordinates: [latlng.lng, latlng.lat] }
+      const requestId = ++reverseGeocodeRequestRef.current
+      setPickupLocation(location)
+      setFormData((current) => ({ ...current, pickupAddress: '' }))
+      selectedAddressRef.current = ''
+      addressQueryRef.current = ''
+      suggestionsAddressRef.current = ''
+      setAddressSuggestions([])
+      if (markerRef.current) markerRef.current.setLatLng(latlng)
+      else markerRef.current = L.marker(latlng).addTo(map)
+
+      try {
+        const query = new URLSearchParams({ lat: String(latlng.lat), lng: String(latlng.lng) })
+        const response = await fetch(`${API_URL}/api/map/reverse-geocode?${query}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        const result = await response.json()
+        if (requestId !== reverseGeocodeRequestRef.current) return
+        if (!response.ok) throw new Error(result.message || 'Could not resolve this map location.')
+        setFormData((current) => ({ ...current, pickupAddress: result.address }))
+        selectedAddressRef.current = result.address
+        addressQueryRef.current = result.address
+        suggestionsAddressRef.current = ''
+        setAddressSuggestions([])
+      } catch (error) {
+        if (requestId !== reverseGeocodeRequestRef.current) return
+        setMessage(error.message || 'Could not resolve this map location.')
+        setMessageType('error')
+      }
+    })
+    mapRef.current = map
+
+    return () => {
+      map.remove()
+      mapRef.current = null
+      markerRef.current = null
+    }
+  }, [token])
+
+  useEffect(() => {
+    const address = formData.pickupAddress.trim()
+    if (address && address === selectedAddressRef.current) {
+      selectedAddressRef.current = ''
+      return
+    }
+    if (address.length < 4) return
+
+    const timeout = setTimeout(async () => {
+      try {
+        const query = new URLSearchParams({ address })
+        const response = await fetch(`${API_URL}/api/map/geocode?${query}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.message || 'Address search failed.')
+        if (addressQueryRef.current !== address) return
+        suggestionsAddressRef.current = address
+        setAddressSuggestions(result.data || [])
+      } catch (error) {
+        if (addressQueryRef.current !== address) return
+        setMessage(error.message || 'Address search failed.')
+        setMessageType('error')
+      }
+    }, 1100)
+
+    return () => clearTimeout(timeout)
+  }, [formData.pickupAddress, token])
 
   // Free photo preview URLs when the page closes
   useEffect(() => {
@@ -93,6 +181,37 @@ function PostFood() {
   const handleChange = (e) => {
     const { name, value } = e.target
     setFormData((prev) => ({ ...prev, [name]: value }))
+    if (name === 'pickupAddress') {
+      reverseGeocodeRequestRef.current += 1
+      addressQueryRef.current = value.trim()
+      selectedAddressRef.current = ''
+      suggestionsAddressRef.current = ''
+      setPickupLocation(null)
+      setAddressSuggestions([])
+      if (markerRef.current && mapRef.current) {
+        mapRef.current.removeLayer(markerRef.current)
+        markerRef.current = null
+      }
+    }
+  }
+
+  const selectPickupAddress = (place) => {
+    reverseGeocodeRequestRef.current += 1
+    const location = {
+      type: 'Point',
+      coordinates: [place.lng, place.lat],
+    }
+    selectedAddressRef.current = place.label
+    addressQueryRef.current = place.label
+    suggestionsAddressRef.current = ''
+    setFormData((current) => ({ ...current, pickupAddress: place.label }))
+    setPickupLocation(location)
+    setAddressSuggestions([])
+    if (mapRef.current) {
+      mapRef.current.setView([place.lat, place.lng], 15)
+      if (markerRef.current) markerRef.current.setLatLng([place.lat, place.lng])
+      else markerRef.current = L.marker([place.lat, place.lng]).addTo(mapRef.current)
+    }
   }
 
   const handlePhotos = (e) => {
@@ -134,8 +253,9 @@ function PostFood() {
 
   // Checks before sending (the backend checks these too)
   const validate = () => {
-    const { foodName, servings, pickupStart, pickupEnd, expiryTime } = formData
+    const { foodName, servings, pickupStart, pickupEnd, expiryTime, pickupAddress } = formData
     if (!foodName.trim()) return 'Please enter the food name.'
+    if (!pickupAddress.trim()) return 'Enter a pickup address or choose a map pin that resolves to an address.'
     if (!servings || Number(servings) < 1) return 'Number of servings must be at least 1.'
     if (!pickupStart || !pickupEnd) return 'Please choose the pickup time window.'
     if (new Date(pickupEnd) <= new Date(pickupStart)) return 'Pickup end time must be after the start time.'
@@ -158,13 +278,50 @@ function PostFood() {
       return
     }
 
-    // Food details + photos are sent as form-data
-    const body = new FormData()
-    Object.entries(formData).forEach(([key, value]) => body.append(key, value))
-    photos.forEach((p) => body.append('photos', p.file))
-
     setLoading(true)
     try {
+      let resolvedLocation = pickupLocation
+      const address = formData.pickupAddress.trim()
+      if (!resolvedLocation && address) {
+        let place = null
+        if (suggestionsAddressRef.current === address) {
+          place = addressSuggestions[0]
+        } else {
+          const query = new URLSearchParams({ address })
+          const geocodeResponse = await fetch(`${API_URL}/api/map/geocode?${query}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+          const geocodeResult = await geocodeResponse.json()
+          if (!geocodeResponse.ok) {
+            throw new Error(geocodeResult.message || 'Could not find coordinates for this address.')
+          }
+          place = geocodeResult.data?.[0]
+        }
+
+        if (!place) {
+          throw new Error('We could not find this address. Choose a suggestion or set the pin on the map.')
+        }
+
+        resolvedLocation = {
+          type: 'Point',
+          coordinates: [Number(place.lng), Number(place.lat)],
+        }
+        setPickupLocation(resolvedLocation)
+        if (mapRef.current) {
+          mapRef.current.setView([place.lat, place.lng], 15)
+          if (markerRef.current) markerRef.current.setLatLng([place.lat, place.lng])
+          else markerRef.current = L.marker([place.lat, place.lng]).addTo(mapRef.current)
+        }
+      }
+
+      // Food details + photos are sent as form-data
+      const body = new FormData()
+      Object.entries(formData).forEach(([key, value]) => {
+        body.append(key, key === 'pickupAddress' ? address : value)
+      })
+      body.append('location', JSON.stringify(resolvedLocation))
+      photos.forEach((p) => body.append('photos', p.file))
+
       const response = await fetch(`${API_URL}/api/food`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
@@ -181,6 +338,8 @@ function PostFood() {
       photos.forEach((p) => URL.revokeObjectURL(p.url))
       setPhotos([])
       setFormData(emptyForm)
+      setPickupLocation(null)
+      setAddressSuggestions([])
       setTimeout(() => navigate('/dashboard/my-listings'), 1500)
 
     } catch (err) {
@@ -350,7 +509,7 @@ function PostFood() {
 
           {/* Pickup address */}
           <div>
-            <label htmlFor="pickupAddress" className={labelStyle}>Pickup address</label>
+            <label htmlFor="pickupAddress" className={labelStyle}>Pickup address *</label>
             <input
               id="pickupAddress"
               name="pickupAddress"
@@ -358,6 +517,31 @@ function PostFood() {
               onChange={handleChange}
               placeholder="e.g. House 12, Road 5, Dhanmondi, Dhaka"
               className={inputStyle}
+              autoComplete="street-address"
+              required
+            />
+            {addressSuggestions.length > 0 && (
+              <ul className="mt-2 max-h-48 overflow-y-auto rounded-xl border border-[#DED3BF] dark:border-[#3D4A40] bg-white dark:bg-[#293A30]">
+                {addressSuggestions.map((place) => (
+                  <li key={`${place.lat}-${place.lng}`}>
+                    <button
+                      type="button"
+                      onClick={() => selectPickupAddress(place)}
+                      className="w-full px-4 py-3 text-left text-sm text-gray-700 dark:text-[#E0E6DF] hover:bg-[#F3EBDD] dark:hover:bg-[#35483A]"
+                    >
+                      {place.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className={`mt-2 text-xs ${descriptionStyle}`}>
+              Select an address suggestion or drop a pin. Typed addresses are geocoded automatically when you post.
+            </p>
+            <div
+              ref={mapElementRef}
+              className="mt-3 h-64 rounded-xl border border-[#DED3BF] dark:border-[#3D4A40]"
+              aria-label="Pickup location map"
             />
           </div>
 

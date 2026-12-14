@@ -160,6 +160,37 @@ export const createFoodListing = async (req, res) => {
       return res.status(400).json({ message: "expiryTime must be in the future" });
     }
 
+    const address = typeof pickupAddress === "string" ? pickupAddress.trim() : "";
+    if (!address) {
+      return res.status(400).json({ message: "A pickup address is required." });
+    }
+
+    let location;
+    try {
+      const parsedLocation = JSON.parse(req.body.location || "null");
+      const coordinates = parsedLocation?.coordinates;
+      if (
+        !Array.isArray(coordinates) ||
+        coordinates.length !== 2 ||
+        !Number.isFinite(Number(coordinates[0])) ||
+        !Number.isFinite(Number(coordinates[1])) ||
+        Number(coordinates[0]) < -180 ||
+        Number(coordinates[0]) > 180 ||
+        Number(coordinates[1]) < -90 ||
+        Number(coordinates[1]) > 90
+      ) {
+        return res.status(400).json({
+          message: "A valid pickup location with [longitude, latitude] is required.",
+        });
+      }
+      location = {
+        type: "Point",
+        coordinates: coordinates.map(Number),
+      };
+    } catch {
+      return res.status(400).json({ message: "Pickup location is invalid." });
+    }
+
     if (!req.files || req.files.length === 0) {
       return res.status(400).json({ message: "Please upload at least one food photo" });
     }
@@ -169,14 +200,23 @@ export const createFoodListing = async (req, res) => {
       donor: req.user._id,
       donorName: req.user.name,
       foodName,
+      title: foodName,
       foodType: type,
       servings: servingCount,
+      servingsCount: servingCount,
+      quantity: `${servingCount} servings`,
       pickupStart: start,
       pickupEnd: end,
+      pickupWindow: `${start.toISOString()} - ${end.toISOString()}`,
+      pickupDeadline: end.toISOString(),
       expiryTime: expiry,
       photos,
       description,
-      pickupAddress,
+      pickupAddress: address,
+      pickupLocation: address,
+      address,
+      location,
+      status: "available",
     });
 
     res.status(201).json({ message: "Food listing posted successfully", listing });

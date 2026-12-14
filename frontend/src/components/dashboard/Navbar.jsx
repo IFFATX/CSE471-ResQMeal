@@ -1,6 +1,10 @@
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import {
+  isFallbackPushEnabled,
+  showServiceWorkerNotification,
+} from '../../utils/pushNotifications'
 
 import {
   Menu,
@@ -17,7 +21,45 @@ import ThemeToggle from './ThemeToggle'
 function Navbar({ onMenuClick }) {
 
   const [showProfile, setShowProfile] = useState(false)
+  const [unreadCount, setUnreadCount] = useState(0)
+  const lastSeenIdRef = useRef(null)
   const navigate = useNavigate()
+
+  useEffect(() => {
+    const fetchUnread = async () => {
+      try {
+        const token = sessionStorage.getItem('token')
+        const headers = token ? { Authorization: `Bearer ${token}` } : {}
+        const apiBase = import.meta.env.VITE_API_URL || ''
+        const res = await fetch(`${apiBase}/api/notifications?unreadOnly=true`, { headers })
+        const json = await res.json()
+        if (res.ok && json.success) {
+          setUnreadCount(json.unreadCount || 0)
+          const newest = json.data?.[0]
+          if (newest?._id) {
+            if (
+              lastSeenIdRef.current &&
+              lastSeenIdRef.current !== newest._id &&
+              isFallbackPushEnabled()
+            ) {
+              showServiceWorkerNotification(newest.title, newest.message)
+            }
+            lastSeenIdRef.current = newest._id
+          }
+        }
+      } catch {
+        // ignore network errors
+      }
+    }
+
+    fetchUnread()
+    const timer = setInterval(fetchUnread, 15000)
+    window.addEventListener('resqmeal-notifications-updated', fetchUnread)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('resqmeal-notifications-updated', fetchUnread)
+    }
+  }, [])
 
   const handleLogout = () => {
     sessionStorage.removeItem('token')
@@ -95,6 +137,11 @@ function Navbar({ onMenuClick }) {
           "
         >
           <Bell size={21} strokeWidth={1.8} />
+          {unreadCount > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#237A45] text-white text-[10px] font-bold flex items-center justify-center shadow-sm">
+              {unreadCount > 99 ? '99+' : unreadCount}
+            </span>
+          )}
         </button>
 
 

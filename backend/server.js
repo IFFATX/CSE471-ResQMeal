@@ -20,6 +20,8 @@ import foodRoutes from "./routes/foodRoutes.js";
 import impactRoutes from "./routes/impactRoutes.js";
 import verificationRoutes from "./routes/verificationRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
+import notificationRoutes from "./routes/notificationRoutes.js";
+import matchingRoutes from "./routes/matchingRoutes.js";
 
 dotenv.config();
 
@@ -79,6 +81,8 @@ app.use("/api/map", mapRoutes);
 
 // Volunteer Profile & Food Claim routes
 app.use("/api/volunteer", volunteerRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/matching", matchingRoutes);
 app.use("/api", foodClaimRoutes);
 
 // Member 1 food listing routes (after foodClaimRoutes so /api/food/available goes to the claims feature)

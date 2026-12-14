@@ -7,6 +7,11 @@ const claimSchema = new mongoose.Schema(
       ref: 'FoodListing',
       required: true,
     },
+    ngoUserId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
     ngoName: {
       type: String,
       required: true,

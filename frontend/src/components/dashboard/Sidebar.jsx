@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 
 import {
@@ -16,6 +17,32 @@ import {
 } from "lucide-react";
 
 function Sidebar({ isOpen, closeSidebar }) {
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    const fetchUnread = async () => {
+      try {
+        const token = sessionStorage.getItem("token");
+        const headers = token ? { Authorization: `Bearer ${token}` } : {};
+        const apiBase = import.meta.env.VITE_API_URL || "";
+        const res = await fetch(`${apiBase}/api/notifications?unreadOnly=true`, { headers });
+        const json = await res.json();
+        if (res.ok && json.success) {
+          setUnreadCount(json.unreadCount || 0);
+        }
+      } catch {
+        // ignore network errors
+      }
+    };
+
+    fetchUnread();
+    const timer = setInterval(fetchUnread, 15000);
+    window.addEventListener("resqmeal-notifications-updated", fetchUnread);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("resqmeal-notifications-updated", fetchUnread);
+    };
+  }, []);
   const menuItems = [
     { name: "Overview", path: "/dashboard", icon: LayoutDashboard },
     { name: "Explore Food", path: "/dashboard/food", icon: Utensils },
@@ -70,6 +97,12 @@ function Sidebar({ isOpen, closeSidebar }) {
               />
 
               <span className="flex-1">{item.name}</span>
+
+              {item.path === "/dashboard/notifications" && unreadCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#E8F0E8] text-[#237A45] dark:bg-[#35483A] dark:text-[#A5D6A7]">
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
+              )}
 
               {isActive && (
                 <ChevronRight size={16} strokeWidth={2} aria-hidden="true" />

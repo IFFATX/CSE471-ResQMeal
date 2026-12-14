@@ -17,6 +17,7 @@ import {
 
 import VerifiedBadge from '../../components/common/VerifiedBadge.jsx'
 import FoodClaims from '../FoodClaims'
+import SmartMatchPanel from '../../components/matching/SmartMatchPanel.jsx'
 
 // Backend address (same as Login / Register)
 const API_URL = 'http://localhost:5000'
@@ -346,6 +347,13 @@ function DonorDashboard() {
       <section>
         <h2 className={`text-xl font-bold mb-5 ${headingStyle}`}>Claim Requests</h2>
         <FoodClaims embedded defaultTab="donor" />
+      </section>
+
+      {/* =================================
+          SMART NGO MATCHING (Member 3 Module 3)
+      ================================= */}
+      <section>
+        <SmartMatchPanel />
       </section>
 
     </div>

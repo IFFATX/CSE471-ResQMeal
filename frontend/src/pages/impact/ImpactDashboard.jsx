@@ -12,6 +12,10 @@ import {
   Bike,
   Lock,
   CircleCheck,
+  FileText,
+  Download,
+  Mail,
+  Send,
 } from 'lucide-react'
 
 // Backend address (same as Login / Register)
@@ -44,6 +48,47 @@ const getJson = async (path, token) => {
   const data = await response.json()
   if (!response.ok) throw new Error(data.message || 'Could not load impact data.')
   return data
+}
+
+// Downloads a PDF from the backend (needs the login token)
+const downloadPdf = async (path, token, fileName) => {
+  const response = await fetch(`${API_URL}${path}`, { headers: { Authorization: `Bearer ${token}` } })
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data.message || 'Could not download the PDF.')
+  }
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
+// Sends a POST request and returns the JSON answer
+const postJson = async (path, token, body) => {
+  const response = await fetch(`${API_URL}${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.message || 'Something went wrong.')
+  return data
+}
+
+// The last 6 months as "2026-12" values with readable labels (newest first)
+const recentMonths = () => {
+  const now = new Date()
+  return Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+    return {
+      value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
+      label: d.toLocaleString('en-GB', { month: 'long', year: 'numeric' }) + (i === 0 ? ' (so far)' : ''),
+    }
+  })
 }
 
 // ======================================
@@ -186,7 +231,11 @@ function ImpactDashboard() {
   const [trends, setTrends] = useState([])
   const [donors, setDonors] = useState([])
   const [volunteers, setVolunteers] = useState([])
-  const [myBadges, setMyBadges] = useState(null)
+  const [myBadges, setMyBadges] = useState(null) // milestones + certificates (Module 3b)
+  const [reportMonth, setReportMonth] = useState(recentMonths()[1].value) // last month
+  const [reportBusy, setReportBusy] = useState('')
+  const [reportNotice, setReportNotice] = useState({ type: '', text: '' })
+  const [certificateError, setCertificateError] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -204,7 +253,7 @@ function ImpactDashboard() {
         setVolunteers(volunteerData.leaderboard || [])
 
         if (hasBadges) {
-          setMyBadges(await getJson('/api/impact/my-badges', token))
+          setMyBadges(await getJson('/api/reports/certificates', token))
         }
       } catch (err) {
         setError(err.message || 'Unable to connect to the server. Please try again.')
@@ -222,6 +271,37 @@ function ImpactDashboard() {
       .then((data) => setTrends(data.trends || []))
       .catch(() => setTrends([]))
   }, [months])
+
+  // ---------- Monthly report (Module 3b) ----------
+  const runReportAction = async (action) => {
+    setReportBusy(action)
+    setReportNotice({ type: '', text: '' })
+    try {
+      if (action === 'download') {
+        await downloadPdf(`/api/reports/monthly?month=${reportMonth}`, token, `ResQMeal-Impact-Report-${reportMonth}.pdf`)
+        setReportNotice({ type: 'success', text: 'Your report was downloaded.' })
+      } else if (action === 'email') {
+        const data = await postJson('/api/reports/monthly/email', token, { month: reportMonth })
+        setReportNotice({ type: 'success', text: data.message })
+      } else if (action === 'send-all') {
+        const data = await postJson('/api/reports/monthly/send-all', token, { month: reportMonth })
+        setReportNotice({ type: 'success', text: data.message })
+      }
+    } catch (err) {
+      setReportNotice({ type: 'error', text: err.message })
+    } finally {
+      setReportBusy('')
+    }
+  }
+
+  const downloadCertificate = async (badge) => {
+    setCertificateError('')
+    try {
+      await downloadPdf(`/api/reports/certificates/${badge.id}`, token, `ResQMeal-Certificate-${badge.id}.pdf`)
+    } catch (err) {
+      setCertificateError(err.message)
+    }
+  }
 
   const statistics = overview
     ? [
@@ -386,50 +466,149 @@ function ImpactDashboard() {
           </section>
 
           {/* =================================
-              MY ACHIEVEMENT BADGES
+              MY ACHIEVEMENT BADGES + CERTIFICATES (Module 3b)
           ================================= */}
-          {myBadges && myBadges.badges?.length > 0 && (
+          {myBadges && myBadges.certificates?.length > 0 && (
             <section className={`${cardStyle} p-6`}>
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                 <div className="flex items-center gap-2">
                   <Award size={20} className={headingStyle} />
                   <h2 className={`text-lg font-bold ${headingStyle}`}>My Achievement Badges</h2>
                 </div>
                 <span className={`text-sm ${descriptionStyle}`}>
-                  {myBadges.earnedCount} of {myBadges.badges.length} earned
+                  {myBadges.earnedCount} of {myBadges.certificates.length} earned
                 </span>
               </div>
+              <p className={`text-sm mb-4 ${descriptionStyle}`}>
+                Reach a milestone to unlock a downloadable appreciation certificate.
+              </p>
+
+              {certificateError && (
+                <p role="alert" className="mb-3 text-sm text-red-700 dark:text-red-300">{certificateError}</p>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                {myBadges.badges.map((badge) => (
-                  <div
-                    key={badge.name}
-                    className={`p-4 rounded-xl border ${
-                      badge.earned
-                        ? 'border-[#237A45] bg-[#E8F0E8] dark:border-[#6FBF85] dark:bg-[#35483A]'
-                        : 'border-[#E8DDC9] dark:border-[#3D4A40]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      {badge.earned ? (
-                        <CircleCheck size={18} className={headingStyle} />
-                      ) : (
-                        <Lock size={18} className="text-[#A49A87]" />
+                {myBadges.certificates.map((badge) => {
+                  const progress = Math.min(100, Math.round((badge.current / badge.target) * 100))
+                  return (
+                    <div
+                      key={badge.id}
+                      className={`p-4 rounded-xl border flex flex-col ${
+                        badge.earned
+                          ? 'border-[#237A45] bg-[#E8F0E8] dark:border-[#6FBF85] dark:bg-[#35483A]'
+                          : 'border-[#E8DDC9] dark:border-[#3D4A40]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        {badge.earned ? (
+                          <CircleCheck size={18} className={headingStyle} />
+                        ) : (
+                          <Lock size={18} className="text-[#A49A87]" />
+                        )}
+                        <p className="font-semibold text-sm text-[#2B2A27] dark:text-[#E0E6DF]">{badge.name}</p>
+                      </div>
+                      <div className="mt-3 h-2 rounded-full bg-[#E8DDC9] dark:bg-[#3D4A40] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#237A45] dark:bg-[#6FBF85]"
+                          style={{ width: `${progress}%` }}
+                        />
+                      </div>
+                      <p className={`text-xs mt-2 ${descriptionStyle}`}>
+                        {badge.earned
+                          ? 'Earned'
+                          : `${formatNumber(badge.current)} / ${formatNumber(badge.target)} ${badge.unit}`}
+                      </p>
+                      {badge.earned && (
+                        <button
+                          type="button"
+                          onClick={() => downloadCertificate(badge)}
+                          className={`mt-3 flex items-center gap-1.5 text-sm font-semibold hover:underline ${headingStyle}`}
+                        >
+                          <Download size={15} />
+                          Certificate (PDF)
+                        </button>
                       )}
-                      <p className="font-semibold text-sm text-[#2B2A27] dark:text-[#E0E6DF]">{badge.name}</p>
                     </div>
-                    <div className="mt-3 h-2 rounded-full bg-[#E8DDC9] dark:bg-[#3D4A40] overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-[#237A45] dark:bg-[#6FBF85]"
-                        style={{ width: `${badge.progress}%` }}
-                      />
-                    </div>
-                    <p className={`text-xs mt-2 ${descriptionStyle}`}>
-                      {badge.earned ? 'Earned' : `${badge.current} / ${badge.target}`}
-                    </p>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
+            </section>
+          )}
+
+          {/* =================================
+              MONTHLY IMPACT REPORT (Module 3b)
+          ================================= */}
+          {token && (
+            <section className={`${cardStyle} p-6`}>
+              <div className="flex items-center gap-2">
+                <FileText size={20} className={headingStyle} />
+                <h2 className={`text-lg font-bold ${headingStyle}`}>Monthly Impact Report</h2>
+              </div>
+              <p className={`text-sm mt-1 ${descriptionStyle}`}>
+                A PDF summary of your month and the community's impact. It is emailed to every member on the 1st of each month.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3 mt-5">
+                <select
+                  value={reportMonth}
+                  onChange={(e) => setReportMonth(e.target.value)}
+                  aria-label="Report month"
+                  className="
+                    px-3 py-2 rounded-xl text-sm
+                    border border-[#DED3BF] dark:border-[#3D4A40]
+                    bg-white dark:bg-[#293A30]
+                    text-gray-700 dark:text-[#E0E6DF]
+                    outline-none focus:ring-2 focus:ring-[#6B8F71]
+                  "
+                >
+                  {recentMonths().map((m) => (
+                    <option key={m.value} value={m.value}>{m.label}</option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => runReportAction('download')}
+                  disabled={Boolean(reportBusy)}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold text-white bg-[#237A45] dark:bg-[#39834D] hover:bg-[#195D34] disabled:opacity-60 transition"
+                >
+                  <Download size={16} />
+                  {reportBusy === 'download' ? 'Preparing...' : 'Download PDF'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => runReportAction('email')}
+                  disabled={Boolean(reportBusy)}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold border border-[#DED3BF] dark:border-[#3D4A40] text-[#625E54] dark:text-[#E0E6DF] hover:bg-[#F3EBDD] dark:hover:bg-[#293A30] disabled:opacity-60 transition"
+                >
+                  <Mail size={16} />
+                  {reportBusy === 'email' ? 'Sending...' : 'Email it to me'}
+                </button>
+
+                {role === 'admin' && (
+                  <button
+                    type="button"
+                    onClick={() => runReportAction('send-all')}
+                    disabled={Boolean(reportBusy)}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold text-white bg-[#1D6FB8] hover:bg-[#175C99] disabled:opacity-60 transition"
+                  >
+                    <Send size={16} />
+                    {reportBusy === 'send-all' ? 'Sending to everyone...' : 'Email reports to all members'}
+                  </button>
+                )}
+              </div>
+
+              {reportNotice.text && (
+                <p
+                  role={reportNotice.type === 'error' ? 'alert' : 'status'}
+                  className={`mt-4 text-sm ${
+                    reportNotice.type === 'error' ? 'text-red-700 dark:text-red-300' : headingStyle
+                  }`}
+                >
+                  {reportNotice.text}
+                </p>
+              )}
             </section>
           )}
         </>

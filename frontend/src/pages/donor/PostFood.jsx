@@ -84,6 +84,7 @@ function PostFood() {
   const mapRef = useRef(null)
   const markerRef = useRef(null)
   const selectedAddressRef = useRef('')
+  const suggestionsAddressRef = useRef('')
 
   // Not logged in -> go to login page
   useEffect(() => {
@@ -142,6 +143,7 @@ function PostFood() {
         })
         const result = await response.json()
         if (!response.ok) throw new Error(result.message || 'Address search failed.')
+        suggestionsAddressRef.current = address
         setAddressSuggestions(result.data || [])
       } catch (error) {
         setMessage(error.message)
@@ -162,6 +164,7 @@ function PostFood() {
     setFormData((prev) => ({ ...prev, [name]: value }))
     if (name === 'pickupAddress') {
       selectedAddressRef.current = ''
+      suggestionsAddressRef.current = ''
       setPickupLocation(null)
       setAddressSuggestions([])
     }
@@ -224,6 +227,9 @@ function PostFood() {
   const validate = () => {
     const { foodName, servings, pickupStart, pickupEnd, expiryTime } = formData
     if (!foodName.trim()) return 'Please enter the food name.'
+    if (!pickupLocation && !formData.pickupAddress.trim()) {
+      return 'Enter a pickup address or choose a pickup pin on the map.'
+    }
     if (!servings || Number(servings) < 1) return 'Number of servings must be at least 1.'
     if (!pickupStart || !pickupEnd) return 'Please choose the pickup time window.'
     if (new Date(pickupEnd) <= new Date(pickupStart)) return 'Pickup end time must be after the start time.'
@@ -246,14 +252,49 @@ function PostFood() {
       return
     }
 
-    // Food details + photos are sent as form-data
-    const body = new FormData()
-    Object.entries(formData).forEach(([key, value]) => body.append(key, value))
-    if (pickupLocation) body.append('location', JSON.stringify(pickupLocation))
-    photos.forEach((p) => body.append('photos', p.file))
-
     setLoading(true)
     try {
+      let resolvedLocation = pickupLocation
+      if (!resolvedLocation && formData.pickupAddress.trim()) {
+        let place = null
+
+        if (suggestionsAddressRef.current === formData.pickupAddress.trim()) {
+          place = addressSuggestions[0]
+        } else {
+          const query = new URLSearchParams({ address: formData.pickupAddress.trim() })
+          const geocodeResponse = await fetch(
+            `${API_BASE_URL}/api/map/geocode?${query}`,
+            { headers: { Authorization: `Bearer ${token}` } }
+          )
+          const geocodeResult = await geocodeResponse.json()
+          if (!geocodeResponse.ok) {
+            throw new Error(geocodeResult.message || 'Could not find coordinates for this address.')
+          }
+          place = geocodeResult.data?.[0]
+        }
+
+        if (!place) {
+          throw new Error('We could not find this address. Choose a suggestion or set the pin on the map.')
+        }
+
+        resolvedLocation = {
+          type: 'Point',
+          coordinates: [place.lng, place.lat],
+        }
+        setPickupLocation(resolvedLocation)
+        if (mapRef.current) {
+          mapRef.current.setView([place.lat, place.lng], 15)
+          if (markerRef.current) markerRef.current.setLatLng([place.lat, place.lng])
+          else markerRef.current = L.marker([place.lat, place.lng]).addTo(mapRef.current)
+        }
+      }
+
+      // Food details + photos are sent as form-data
+      const body = new FormData()
+      Object.entries(formData).forEach(([key, value]) => body.append(key, value))
+      if (resolvedLocation) body.append('location', JSON.stringify(resolvedLocation))
+      photos.forEach((p) => body.append('photos', p.file))
+
       const response = await fetch(`${API_BASE_URL}/api/food`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
@@ -466,7 +507,7 @@ function PostFood() {
               </ul>
             )}
             <p className={`mt-2 text-xs ${descriptionStyle}`}>
-              Choose an address suggestion or click the map to set the pickup pin.
+              An address is geocoded automatically when you post. Choose a suggestion or click the map to adjust the pin.
             </p>
             <div ref={mapElementRef} className="mt-3 h-56 rounded-xl border border-[#DED3BF] dark:border-[#3D4A40]" />
           </div>

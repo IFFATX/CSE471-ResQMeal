@@ -200,6 +200,7 @@ function TrackingPanel({ deliveryId }) {
             <span>
               Arrives in about <b>{route.minutes} min</b> (around{" "}
               {clockTime(route.eta)}) · {route.km} km
+              {route.vehicleLabel && ` · by ${route.vehicleLabel}`}
               {route.source === "estimate" && " · rough estimate"}
             </span>
           </span>

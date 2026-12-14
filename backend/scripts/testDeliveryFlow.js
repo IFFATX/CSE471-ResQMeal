@@ -109,12 +109,17 @@ const makeListing = async (donor, foodName) => {
   return listing;
 };
 
-const makeProfile = (volunteer, serviceArea, isAvailable = true) => {
+const makeProfile = (
+  volunteer,
+  serviceArea,
+  isAvailable = true,
+  vehicleType = "Bike",
+) => {
   return VolunteerProfile.create({
     userId: String(volunteer.id),
     volunteerName: volunteer.name,
     serviceArea,
-    vehicleType: "Bike",
+    vehicleType,
     isAvailable,
   });
 };
@@ -158,11 +163,13 @@ const main = async () => {
   const volBanani = await makeUser("volunteer", `Volunteer Banani ${run}`);
   const volOff = await makeUser("volunteer", `Volunteer Off ${run}`);
   const volNoProfile = await makeUser("volunteer", `Volunteer New ${run}`);
+  const volCycle = await makeUser("volunteer", `Volunteer Cycle ${run}`);
 
   await makeProfile(vol1, "Mohakhali");
   await makeProfile(vol2, "Mohakhali, Dhaka");
   await makeProfile(volBanani, "Banani");
   await makeProfile(volOff, "Mohakhali", false);
+  await makeProfile(volCycle, "Mohakhali", true, "Cycle");
 
   const listing = await makeListing(donor, "Test chicken biryani");
   console.log(
@@ -319,6 +326,20 @@ const main = async () => {
     `got ${seen?.safety?.level}`,
   );
   console.log(`        (${seen?.safety?.message})`);
+
+  r = await call("GET", "/deliveries/available", volCycle.token);
+  const byCycle = (r.data?.data || []).find((d) => d._id === deliveryId);
+  expect(
+    "The travel time uses the volunteer's vehicle (a cycle is slower than a bike)",
+    byCycle?.safety?.vehicle === "Cycle" &&
+      seen?.safety?.vehicle === "Bike" &&
+      (seen?.safety?.travelMinutes == null ||
+        byCycle?.safety?.travelMinutes >= seen?.safety?.travelMinutes),
+    `bike ${seen?.safety?.travelMinutes} min, cycle ${byCycle?.safety?.travelMinutes} min`,
+  );
+  console.log(
+    `        (bike: about ${seen?.safety?.travelMinutes} min, cycle: about ${byCycle?.safety?.travelMinutes} min)`,
+  );
 
   r = await call("GET", "/deliveries/available", volBanani.token);
   expect(

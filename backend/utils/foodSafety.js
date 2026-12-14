@@ -5,7 +5,7 @@
 // refrigerated (below 5°C) stays safe while it's stored; its 2-hour clock starts
 // when it leaves storage at pickup.
 
-import { getRoute, isPoint } from "./routing.js";
+import { getRoute, isPoint, travelMinutes, vehicleLabel } from "./routing.js";
 
 // For each food group:
 //   roomHours - how long it can stay at room temperature
@@ -178,14 +178,20 @@ const safetyCache = new Map();
 const CACHE_MS = 60 * 1000;
 
 // Safety check for one open delivery request.
-//   delivery   - the Delivery (foodCategory, foodName, cookedAt, storageCondition)
-//   points     - { pickup, dropoff } map points of the addresses
-//   startPoint - where the volunteer is now (or the middle of their service area)
-export const checkDeliverySafety = async (delivery, points, startPoint) => {
+//   delivery    - the Delivery (foodCategory, foodName, cookedAt, storageCondition)
+//   points      - { pickup, dropoff } map points of the addresses
+//   startPoint  - where the volunteer is now (or the middle of their service area)
+//   vehicleType - the volunteer's vehicle (Cycle, Bike, Van, Others) from their profile
+export const checkDeliverySafety = async (
+  delivery,
+  points,
+  startPoint,
+  vehicleType,
+) => {
   const start = isPoint(startPoint)
     ? `${startPoint.lat.toFixed(3)},${startPoint.lng.toFixed(3)}`
     : "none";
-  const key = `${delivery._id}:${start}:${isPoint(points.pickup)}:${isPoint(points.dropoff)}`;
+  const key = `${delivery._id}:${start}:${isPoint(points.pickup)}:${isPoint(points.dropoff)}:${vehicleType || "-"}`;
   const cached = safetyCache.get(key);
 
   if (cached && Date.now() - cached.time < CACHE_MS) return cached.result;
@@ -195,7 +201,7 @@ export const checkDeliverySafety = async (delivery, points, startPoint) => {
   const cookedAt = delivery.cookedAt || delivery.createdAt;
   const now = Date.now();
 
-  // Real travel time: volunteer → donor → NGO
+  // Real travel time: volunteer → donor → NGO, on the real road route, at the speed of the volunteer's vehicle
   let travel = null;
 
   if (isPoint(startPoint) && isPoint(points.pickup)) {
@@ -208,8 +214,10 @@ export const checkDeliverySafety = async (delivery, points, startPoint) => {
   let result;
 
   if (travel) {
-    const toPickup = travel.legs[0];
-    const toDropoff = travel.legs[1] || 0;
+    const toPickup = travelMinutes(travel.legKm[0], vehicleType);
+    const toDropoff = travel.legKm[1]
+      ? travelMinutes(travel.legKm[1], vehicleType)
+      : 0;
     const pickupAt = new Date(now + toPickup * MINUTE);
     const arrivalAt = new Date(
       pickupAt.getTime() + (HANDLING_MINUTES + toDropoff) * MINUTE,
@@ -246,6 +254,9 @@ export const checkDeliverySafety = async (delivery, points, startPoint) => {
 
     result.travelMinutes = null;
   }
+
+  result.vehicle = vehicleType || null;
+  result.vehicleLabel = vehicleLabel(vehicleType);
 
   safetyCache.set(key, { time: now, result });
   return result;

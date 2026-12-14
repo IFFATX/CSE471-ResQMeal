@@ -44,13 +44,19 @@ export const getVolunteerStatus = async (userId) => {
   }).sort({ updatedAt: -1 });
 
   if (!profile) {
-    return { hasProfile: false, isAvailable: false, serviceArea: null };
+    return {
+      hasProfile: false,
+      isAvailable: false,
+      serviceArea: null,
+      vehicleType: null,
+    };
   }
 
   return {
     hasProfile: true,
     isAvailable: profile.isAvailable !== false,
     serviceArea: profile.serviceArea,
+    vehicleType: profile.vehicleType || null,
   };
 };
 

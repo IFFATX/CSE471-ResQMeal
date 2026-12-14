@@ -17,6 +17,32 @@ const TRAFFIC_FACTOR = 1.5;
 const ROAD_FACTOR = 1.3;
 const CITY_SPEED_KMH = 15;
 
+// Typical average speed in Dhaka city traffic for each vehicle type in the
+// volunteer profile (km/h). Travel time = real road distance ÷ this speed.
+export const VEHICLE_SPEEDS_KMH = {
+  Van: 15,
+  Bike: 20,
+  Cycle: 10,
+  Others: 6,
+};
+
+// Used when the volunteer's vehicle isn't known
+const DEFAULT_SPEED_KMH = 15;
+
+// Travel time in minutes for a road distance, for the volunteer's vehicle
+export const travelMinutes = (km, vehicleType) => {
+  const speed = VEHICLE_SPEEDS_KMH[vehicleType] || DEFAULT_SPEED_KMH;
+  return (km / speed) * 60;
+};
+
+// "cycle", "bike", "van" or "other transport", for messages
+export const vehicleLabel = (vehicleType) => {
+  if (!vehicleType) return null;
+  return vehicleType === "Others"
+    ? "other transport"
+    : vehicleType.toLowerCase();
+};
+
 const geocodeCache = new Map();
 
 // Addresses that couldn't be found aren't looked up again for 2 minutes
@@ -116,8 +142,8 @@ export const geocode = async (address) => {
   return null;
 };
 
-// Driving time through a list of points, e.g. [volunteer, pickup, dropoff].
-// Returns { minutes, km, legs: [minutes per leg], path, source }
+// Driving route through a list of points, e.g. [volunteer, pickup, dropoff].
+// Returns { minutes, km, legs: [minutes per leg], legKm: [km per leg], path, source }
 // path is a list of [lat, lng] for drawing the route (only when withPath is true)
 export const getRoute = async (points, { withPath = false } = {}) => {
   if (!Array.isArray(points) || points.length < 2 || !points.every(isPoint)) {
@@ -138,6 +164,7 @@ export const getRoute = async (points, { withPath = false } = {}) => {
         minutes: (route.duration / 60) * TRAFFIC_FACTOR,
         km: route.distance / 1000,
         legs: route.legs.map((leg) => (leg.duration / 60) * TRAFFIC_FACTOR),
+        legKm: route.legs.map((leg) => leg.distance / 1000),
         path: withPath
           ? route.geometry.coordinates.map(([lng, lat]) => [lat, lng])
           : null,
@@ -158,6 +185,7 @@ export const getRoute = async (points, { withPath = false } = {}) => {
     minutes: legs.reduce((sum, m) => sum + m, 0),
     km: legKm.reduce((sum, km) => sum + km, 0),
     legs,
+    legKm,
     path: withPath ? points.map((p) => [p.lat, p.lng]) : null,
     source: "estimate",
   };

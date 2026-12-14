@@ -56,7 +56,7 @@ function SafetyCheck({ safety }) {
           {safety.foodGroupLabel} · cooked {formatTime(safety.cookedAt)} ·{" "}
           {safety.storageLabel}
           {safety.travelMinutes != null &&
-            ` · about ${safety.travelMinutes} min to deliver`}
+            ` · about ${safety.travelMinutes} min to deliver${safety.vehicleLabel ? ` by ${safety.vehicleLabel}` : ""}`}
           {safety.travelMinutes != null &&
             !safety.dropoffIncluded &&
             " (to the pickup only)"}

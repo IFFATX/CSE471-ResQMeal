@@ -11,7 +11,13 @@ import {
   claimToDeliveryFields,
   updateListing,
 } from "../utils/deliveryIntegration.js";
-import { geocode, getRoute, isPoint } from "../utils/routing.js";
+import {
+  geocode,
+  getRoute,
+  isPoint,
+  travelMinutes,
+  vehicleLabel,
+} from "../utils/routing.js";
 import { checkDeliverySafety, STORAGE_OPTIONS } from "../utils/foodSafety.js";
 
 // Settings
@@ -240,7 +246,12 @@ export const getAvailableRequests = async (req, res) => {
 
     for (const request of requests) {
       const points = await findDeliveryPoints(request);
-      const safety = await checkDeliverySafety(request, points, startPoint);
+      const safety = await checkDeliverySafety(
+        request,
+        points,
+        startPoint,
+        volunteerStatus.vehicleType,
+      );
       const plain =
         typeof request.toObject === "function" ? request.toObject() : request;
       data.push({ ...plain, safety });
@@ -875,12 +886,20 @@ export const getDeliveryTracking = async (req, res) => {
       });
 
       if (result) {
+        // Arrival time depends on the volunteer's vehicle (cycle, bike, van…)
+        const { vehicleType } = await getVolunteerStatus(
+          delivery.volunteer?._id || delivery.volunteer,
+        );
+        const minutes = travelMinutes(result.km, vehicleType);
+
         route = {
           path: result.path,
           km: Math.round(result.km * 10) / 10,
-          minutes: Math.max(1, Math.round(result.minutes)),
-          eta: new Date(Date.now() + result.minutes * 60 * 1000),
+          minutes: Math.max(1, Math.round(minutes)),
+          eta: new Date(Date.now() + minutes * 60 * 1000),
           source: result.source,
+          vehicle: vehicleType || null,
+          vehicleLabel: vehicleLabel(vehicleType),
         };
       }
     }

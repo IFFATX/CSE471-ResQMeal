@@ -48,7 +48,7 @@ export const getNearbyListings = async (req, res) => {
     }
 
     const matchStage = {
-      status: 'available',
+      status: { $in: ['available', 'Available'] },
       expiryTime: { $gt: new Date() },
     }
 
@@ -83,7 +83,7 @@ export const getNearbyListings = async (req, res) => {
       const [itemLng, itemLat] = item.location.coordinates
       return {
         id: item._id,
-        title: item.title,
+        title: item.title || item.foodName || 'Food Donation',
         donorName: item.donorName,
         foodType: item.foodType,
         servings: item.servings,

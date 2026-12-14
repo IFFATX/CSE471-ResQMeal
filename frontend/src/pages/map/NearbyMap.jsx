@@ -15,7 +15,7 @@ import {
   Navigation,
 } from 'lucide-react'
 
-const API_BASE_URL = 'http://localhost:5000'
+const API_BASE_URL = import.meta.env.VITE_API_URL || ''
 const DEFAULT_CENTER = { lat: 23.7732, lng: 90.4247 }
 const RADIUS_PRESETS = [1, 3, 5, 10, 20]
 
@@ -205,7 +205,7 @@ function NearbyMap() {
     }
   }, [token])
 
-  // Fetch nearby listings whenever center, radiusKm, or foodType changes
+  // Refresh nearby listings when filters change and periodically for new posts.
   useEffect(() => {
     if (!token) return
     let cancelled = false
@@ -252,9 +252,11 @@ function NearbyMap() {
     }
 
     loadNearby()
+    const refreshTimer = window.setInterval(loadNearby, 15_000)
 
     return () => {
       cancelled = true
+      window.clearInterval(refreshTimer)
     }
   }, [token, center, radiusKm, foodType])
 

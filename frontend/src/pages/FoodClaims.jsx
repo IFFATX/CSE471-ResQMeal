@@ -117,6 +117,8 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
     // This effect intentionally synchronizes server-owned listing data.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchData()
+    const refreshTimer = window.setInterval(fetchData, 15_000)
+    return () => window.clearInterval(refreshTimer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [category])
 

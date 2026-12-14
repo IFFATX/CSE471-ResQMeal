@@ -25,6 +25,7 @@ import PostFood from "./pages/donor/PostFood.jsx";
 import MyListings from "./pages/donor/MyListings.jsx";
 import Verification from "./pages/verification/Verification.jsx";
 import AdminPanel from "./pages/admin/AdminPanel.jsx";
+import ImpactDashboard from "./pages/impact/ImpactDashboard.jsx";
 
 // ======================================
 // ROLE-BASED WORKSPACE ROUTER
@@ -164,7 +165,7 @@ function App() {
         <Route path="food" element={<FoodClaims embedded />} />
         <Route path="map" element={<NearbyMap />} />
         <Route path="how-it-works" element={<ComingSoon />} />
-        <Route path="impact" element={<ComingSoon />} />
+        <Route path="impact" element={<ImpactDashboard />} />
         <Route path="my-workspace" element={<RoleWorkspace />} />
         <Route path="deliveries" element={<Deliveries />} />
         <Route path="profile" element={<RoleProfileRoute />} />

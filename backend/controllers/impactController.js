@@ -3,6 +3,9 @@ import FoodListing from "../models/FoodListing.js";
 
 const KG_PER_MEAL = 0.4; // estimated weight of one meal
 const CO2_PER_KG_FOOD = 2.5; // estimated kg CO2 avoided per kg of food rescued
+// Teammates' features may use "Completed" and "servingsCount", so both styles are counted
+const DELIVERED = ["delivered", "Completed"];
+const MEALS = { $ifNull: ["$servings", { $ifNull: ["$servingsCount", 0] }] };
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const round1 = (n) => Math.round(n * 10) / 10;
@@ -26,11 +29,11 @@ const VOLUNTEER_BADGES = [
 export const getImpactOverview = async (req, res) => {
   try {
     const [saved] = await FoodListing.aggregate([
-      { $match: { status: "delivered" } },
-      { $group: { _id: null, meals: { $sum: "$servings" }, deliveries: { $sum: 1 } } },
+      { $match: { status: { $in: DELIVERED } } },
+      { $group: { _id: null, meals: { $sum: MEALS }, deliveries: { $sum: 1 } } },
     ]);
     const [donated] = await FoodListing.aggregate([
-      { $group: { _id: null, meals: { $sum: "$servings" }, listings: { $sum: 1 } } },
+      { $group: { _id: null, meals: { $sum: MEALS }, listings: { $sum: 1 } } },
     ]);
     const activeMembers = await mongoose.model("User").countDocuments();
 
@@ -67,7 +70,7 @@ export const getDonationTrends = async (req, res) => {
             year: { $year: { date: "$createdAt", timezone: "Asia/Dhaka" } },
             month: { $month: { date: "$createdAt", timezone: "Asia/Dhaka" } },
           },
-          mealsDonated: { $sum: "$servings" },
+          mealsDonated: { $sum: MEALS },
           listings: { $sum: 1 },
         },
       },
@@ -100,7 +103,7 @@ export const getLeaderboard = async (req, res) => {
     }
     const limit = Math.min(Math.max(parseInt(req.query.limit) || 5, 1), 20);
 
-    const match = { status: "delivered" };
+    const match = { status: { $in: DELIVERED } };
     if (type === "volunteer") match.volunteer = { $ne: null };
 
     const rows = await FoodListing.aggregate([
@@ -108,7 +111,7 @@ export const getLeaderboard = async (req, res) => {
       {
         $group: {
           _id: type === "donor" ? "$donor" : "$volunteer",
-          meals: { $sum: "$servings" },
+          meals: { $sum: MEALS },
           deliveries: { $sum: 1 },
         },
       },
@@ -148,12 +151,12 @@ export const getMyBadges = async (req, res) => {
     if (role === "donor") {
       const [row] = await FoodListing.aggregate([
         { $match: { donor: req.user._id } },
-        { $group: { _id: null, meals: { $sum: "$servings" }, listings: { $sum: 1 } } },
+        { $group: { _id: null, meals: { $sum: MEALS }, listings: { $sum: 1 } } },
       ]);
       stats = { listings: row?.listings || 0, meals: row?.meals || 0 };
       badgeList = DONOR_BADGES;
     } else if (role === "volunteer") {
-      const deliveries = await FoodListing.countDocuments({ volunteer: req.user._id, status: "delivered" });
+      const deliveries = await FoodListing.countDocuments({ volunteer: req.user._id, status: { $in: DELIVERED } });
       stats = { deliveries };
       badgeList = VOLUNTEER_BADGES;
     } else {

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   CircleCheck,
-  Hand,
   KeyRound,
   MapPin,
   PackageCheck,
@@ -12,7 +11,8 @@ import {
 } from "lucide-react";
 import { deliveryApi, formatTime, useAutoRefresh } from "./deliveryApi";
 
-import { useShareLocation } from "./useShareLocation";
+import { useCurrentPosition, useShareLocation } from "./useShareLocation";
+import OpenRequestCard from "./FoodSafety";
 import { LocationSharingNote } from "./LiveTracking";
 import {
   DeliveryInfo,
@@ -39,12 +39,17 @@ function VolunteerDeliveries() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState({ type: "success", text: "" });
   const sharing = useShareLocation(active?._id);
+  const position = useCurrentPosition();
 
   const loadAll = useCallback(async () => {
     try {
       const [activeData, availableData, mineData] = await Promise.all([
         deliveryApi("/active"),
-        deliveryApi("/available"),
+        deliveryApi(
+          position
+            ? `/available?lat=${position.lat}&lng=${position.lng}`
+            : "/available",
+        ),
         deliveryApi("/mine"),
       ]);
 
@@ -57,7 +62,7 @@ function VolunteerDeliveries() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [position]);
 
   useEffect(() => {
     const timer = setTimeout(loadAll, 0);
@@ -249,21 +254,12 @@ function VolunteerDeliveries() {
             />
           ) : (
             requests.map((request) => (
-              <article
+              <OpenRequestCard
                 key={request._id}
-                className={`${cardStyle} p-6 space-y-4`}
-              >
-                <DeliveryInfo delivery={request} />
-                <button
-                  type="button"
-                  onClick={() => acceptRequest(request._id)}
-                  disabled={busy}
-                  className={primaryButton}
-                >
-                  <Hand size={18} aria-hidden="true" />
-                  Accept delivery
-                </button>
-              </article>
+                request={request}
+                busy={busy}
+                onAccept={acceptRequest}
+              />
             ))
           )}
         </section>

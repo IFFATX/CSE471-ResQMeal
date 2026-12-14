@@ -48,6 +48,10 @@ function ClaimPickupCard({ claim, dropoffAddress, onRequested, onError }) {
   const [deadline, setDeadline] = useState(() =>
     toLocalInput(new Date(Date.now() + 3 * 60 * 60 * 1000)),
   );
+  const [cookedAt, setCookedAt] = useState(() =>
+    toLocalInput(claim.postedAt ? new Date(claim.postedAt) : new Date()),
+  );
+  const [storage, setStorage] = useState("room");
   const [sending, setSending] = useState(false);
 
   const handleRequest = async (e) => {
@@ -65,6 +69,8 @@ function ClaimPickupCard({ claim, dropoffAddress, onRequested, onError }) {
           pickupDeadline: claim.pickupDeadline
             ? undefined
             : new Date(deadline).toISOString(),
+          cookedAt: new Date(cookedAt).toISOString(),
+          storageCondition: storage,
         },
       });
       onRequested(data.message);
@@ -153,6 +159,36 @@ function ClaimPickupCard({ claim, dropoffAddress, onRequested, onError }) {
               className={inputStyle}
               required
             />
+          </div>
+
+          <div>
+            <label className={labelStyle} htmlFor={`cooked-${claim.claimId}`}>
+              Cooked or prepared at
+            </label>
+            <input
+              id={`cooked-${claim.claimId}`}
+              type="datetime-local"
+              value={cookedAt}
+              onChange={(e) => setCookedAt(e.target.value)}
+              className={inputStyle}
+              required
+            />
+          </div>
+
+          <div>
+            <label className={labelStyle} htmlFor={`storage-${claim.claimId}`}>
+              How is it stored?
+            </label>
+            <select
+              id={`storage-${claim.claimId}`}
+              value={storage}
+              onChange={(e) => setStorage(e.target.value)}
+              className={inputStyle}
+            >
+              <option value="room">Room temperature</option>
+              <option value="hot">Kept hot (above 60°C)</option>
+              <option value="cold">Refrigerated (below 5°C)</option>
+            </select>
           </div>
 
           {!claim.pickupDeadline && (

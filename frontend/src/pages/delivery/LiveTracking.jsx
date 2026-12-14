@@ -107,10 +107,15 @@ function TrackingMap({ data }) {
     }
   }, [data]);
 
+  // In dark mode the map follows the theme: darker map tiles and controls
   return (
     <div
       ref={boxRef}
-      className="isolate z-0 h-72 sm:h-80 w-full rounded-xl overflow-hidden"
+      className="isolate z-0 h-72 sm:h-80 w-full rounded-xl overflow-hidden
+        dark:[&_.leaflet-tile-pane]:[filter:invert(1)_hue-rotate(180deg)_brightness(0.9)_contrast(0.9)]
+        dark:[&_.leaflet-bar_a]:bg-[#202923]! dark:[&_.leaflet-bar_a]:text-[#E8E2D6]!
+        dark:[&_.leaflet-bar_a]:border-[#3A4A3F]!
+        dark:[&_.leaflet-control-attribution]:bg-[#202923]/80! dark:[&_.leaflet-control-attribution]:text-[#A8B3AA]!"
     />
   );
 }

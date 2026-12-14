@@ -115,13 +115,12 @@ export const loginUser = async (req, res) => {
       });
     }
 
-    
     // Blocked users cannot log in (Module 2: manage access)
     if (user.isBlocked) {
       return res.status(403).json({
         success: false,
-        message: 'Your account has been blocked. Please contact the admin.',
-      })
+        message: "Your account has been blocked. Please contact the admin.",
+      });
     }
 
     // 4. Generate JWT token
@@ -136,8 +135,10 @@ export const loginUser = async (req, res) => {
       },
     );
 
-    // 5. Get saved theme preference
-    const savedTheme = user.preferences?.theme === "dark" ? "dark" : "light";
+    // 5. Get saved theme preference (null if the user hasn't picked one yet)
+    const savedTheme = ["light", "dark"].includes(user.preferences?.theme)
+      ? user.preferences.theme
+      : null;
 
     // 6. Return successful login
     return res.status(200).json({
@@ -180,14 +181,14 @@ export const updateThemePreference = async (req, res) => {
 
     // Update logged-in user's theme
     const user = await User.findByIdAndUpdate(
-      req.user.id,
+      req.user._id,
       {
         $set: {
           "preferences.theme": theme,
         },
       },
       {
-        new: true,
+        returnDocument: "after",
         runValidators: true,
       },
     ).select("_id preferences.theme");

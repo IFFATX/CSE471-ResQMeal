@@ -3,13 +3,70 @@ import { createContext, useContext, useEffect, useState } from "react";
 const ThemeContext = createContext();
 
 const THEME_API_URL = "http://localhost:5000/api/auth/preferences/theme";
+const STORAGE_KEY = "resqmeal-theme";
+
+const isTheme = (value) => value === "light" || value === "dark";
+
+// The logged-in user's saved theme (from the login response), if there is one
+const accountTheme = () => {
+  try {
+    const user = JSON.parse(sessionStorage.getItem("user") || "null");
+    return isTheme(user?.preferences?.theme) ? user.preferences.theme : null;
+  } catch {
+    return null;
+  }
+};
+
+// Keep the stored user object in step with the theme saved on the account
+const updateStoredUser = (theme) => {
+  try {
+    const user = JSON.parse(sessionStorage.getItem("user") || "null");
+    if (!user) return;
+    user.preferences = { ...(user.preferences || {}), theme };
+    sessionStorage.setItem("user", JSON.stringify(user));
+  } catch {
+    // Nothing to update
+  }
+};
+
+// Save the theme to the logged-in user's account in MongoDB.
+// Guests (no token) keep the theme in this browser only.
+const saveThemeToAccount = async (theme) => {
+  const token = sessionStorage.getItem("token");
+  if (!token) return;
+
+  try {
+    const response = await fetch(THEME_API_URL, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ theme }),
+    });
+
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || "Failed to save theme preference.");
+    }
+
+    updateStoredUser(theme);
+    console.log("Theme preference saved to your account:", theme);
+  } catch (error) {
+    console.error("Theme preference update failed:", error.message);
+  }
+};
 
 // Theme Provider
 export function ThemeProvider({ children }) {
+  // Logged-in user's saved theme → this browser's last choice → the device's theme (first visit)
   const [theme, setTheme] = useState(() => {
-    const savedTheme = localStorage.getItem("resqmeal-theme");
+    const fromAccount = accountTheme();
+    if (fromAccount) return fromAccount;
 
-    if (savedTheme) return savedTheme;
+    const savedTheme = localStorage.getItem(STORAGE_KEY);
+    if (isTheme(savedTheme)) return savedTheme;
 
     return window.matchMedia("(prefers-color-scheme: dark)").matches
       ? "dark"
@@ -21,48 +78,31 @@ export function ThemeProvider({ children }) {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
-  // Apply and store theme locally
+  // Apply a theme on screen and remember it in this browser
   const setThemePreference = (preferredTheme) => {
     const newTheme = preferredTheme === "dark" ? "dark" : "light";
 
     setTheme(newTheme);
-    localStorage.setItem("resqmeal-theme", newTheme);
+    localStorage.setItem(STORAGE_KEY, newTheme);
   };
 
-  // Save theme preference to MongoDB
-  const toggleTheme = async () => {
+  // Toggle button: change the theme now, then save it to the account (if logged in)
+  const toggleTheme = () => {
     const newTheme = theme === "light" ? "dark" : "light";
 
-    // Update interface immediately
     setThemePreference(newTheme);
+    saveThemeToAccount(newTheme);
+  };
 
-    // Get logged-in user's token
-    const token = sessionStorage.getItem("token");
+  // After login: use the account's saved theme.
+  // If the account has none yet, keep the current theme and save it to the account.
+  const applyUserTheme = (user) => {
+    const savedTheme = user?.preferences?.theme;
 
-    // Guests can use themes locally
-    if (!token) return;
-
-    try {
-      const response = await fetch(THEME_API_URL, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          theme: newTheme,
-        }),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        throw new Error(result.message || "Failed to save theme preference.");
-      }
-
-      console.log("Theme preference saved successfully:", newTheme);
-    } catch (error) {
-      console.error("Theme preference update failed:", error.message);
+    if (isTheme(savedTheme)) {
+      setThemePreference(savedTheme);
+    } else {
+      saveThemeToAccount(theme);
     }
   };
 
@@ -72,6 +112,7 @@ export function ThemeProvider({ children }) {
         theme,
         toggleTheme,
         setThemePreference,
+        applyUserTheme,
         isDark: theme === "dark",
       }}
     >

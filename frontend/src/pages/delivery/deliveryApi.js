@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
-const API_URL = "http://localhost:5000/api/deliveries";
+const API_URL = `${import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "http://localhost:5000" : "")}/api/deliveries`;
 
 // The logged-in user saved by Login.jsx
 export const getCurrentUser = () => {

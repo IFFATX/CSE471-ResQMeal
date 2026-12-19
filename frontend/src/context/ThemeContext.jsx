@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 
 const ThemeContext = createContext();
 
-const THEME_API_URL = "http://localhost:5000/api/auth/preferences/theme";
+const THEME_API_URL = `${import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "http://localhost:5000" : "")}/api/auth/preferences/theme`;
 const STORAGE_KEY = "resqmeal-theme";
 
 const isTheme = (value) => value === "light" || value === "dark";

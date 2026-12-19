@@ -12,6 +12,8 @@ import Home from "./components/landing/Home";
 // Dashboard Components
 import DashboardLayout from "./components/dashboard/DashboardLayout";
 import CommonDashboard from "./pages/dashboard/CommonDashboard.jsx";
+import HowItWorksPage from "./pages/dashboard/HowItWorksPage.jsx";
+import SettingsPage from "./pages/dashboard/SettingsPage.jsx";
 import NgoDashboard from "./pages/ngo/NgoDashboard.jsx";
 import NgoProfile from "./pages/ngo/NgoProfile.jsx";
 import NearbyMap from "./pages/map/NearbyMap.jsx";
@@ -94,34 +96,6 @@ function RoleWorkspace() {
   );
 }
 
-// COMING SOON PAGE
-// ======================================
-
-function ComingSoon() {
-  return (
-    <div className="min-h-[60vh] bg-[#F3EBDD] dark:bg-[#171D19] transition-colors duration-300">
-      <div className="bg-[#FFFCF5] dark:bg-[#202923] border border-[#E8DDC9] dark:border-[#3D4A40] rounded-2xl p-8 sm:p-12 shadow-sm transition-colors duration-300">
-        <div className="text-4xl mb-5">🚧</div>
-
-        <h2 className="text-2xl sm:text-3xl font-bold text-[#237A45] dark:text-[#A5D6A7]">
-          Coming Soon
-        </h2>
-
-        <p className="text-[#7A756A] dark:text-[#A8B5A9] mt-4 leading-relaxed">
-          This feature will be developed as part of the ResQMeal modules.
-        </p>
-
-        <Link
-          to="/dashboard"
-          className="inline-block mt-6 font-semibold text-[#237A45] dark:text-[#A5D6A7] hover:underline"
-        >
-          ← Back to Dashboard
-        </Link>
-      </div>
-    </div>
-  );
-}
-
 function getStoredUser() {
   try {
     return JSON.parse(sessionStorage.getItem("user") || "null");
@@ -130,6 +104,7 @@ function getStoredUser() {
   }
 }
 
+// My Profile: each role's own profile page; admins (and anyone else) see their account details
 function RoleProfileRoute() {
   const user = getStoredUser();
   if (user?.role === "ngo") {
@@ -141,7 +116,7 @@ function RoleProfileRoute() {
   if (user?.role === "donor") {
     return <DonorDashboard />;
   }
-  return <ComingSoon />;
+  return <SettingsPage />;
 }
 
 // ======================================
@@ -165,7 +140,7 @@ function App() {
         <Route index element={<CommonDashboard />} />
         <Route path="food" element={<FoodClaims embedded />} />
         <Route path="map" element={<NearbyMap />} />
-        <Route path="how-it-works" element={<ComingSoon />} />
+        <Route path="how-it-works" element={<HowItWorksPage />} />
         <Route path="impact" element={<ImpactDashboard />} />
         <Route path="my-workspace" element={<RoleWorkspace />} />
         <Route path="deliveries" element={<Deliveries />} />
@@ -177,7 +152,7 @@ function App() {
         <Route path="verification" element={<Verification />} />
 
         <Route path="notifications" element={<NotificationsPage />} />
-        <Route path="settings" element={<ComingSoon />} />
+        <Route path="settings" element={<SettingsPage />} />
       </Route>
     </Routes>
   );

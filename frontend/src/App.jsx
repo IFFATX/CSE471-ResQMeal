@@ -28,6 +28,7 @@ import MyListings from "./pages/donor/MyListings.jsx";
 import Verification from "./pages/verification/Verification.jsx";
 import AdminPanel from "./pages/admin/AdminPanel.jsx";
 import ImpactDashboard from "./pages/impact/ImpactDashboard.jsx";
+import DonorProfile from "./pages/donor/DonorProfile.jsx";
 import NotificationsPage from "./pages/notifications/NotificationsPage.jsx";
 
 // ======================================
@@ -114,7 +115,7 @@ function RoleProfileRoute() {
     return <VolunteerDashboard />;
   }
   if (user?.role === "donor") {
-    return <DonorDashboard />;
+    return <DonorProfile />;
   }
   return <SettingsPage />;
 }

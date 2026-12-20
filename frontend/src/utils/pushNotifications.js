@@ -74,6 +74,45 @@ export async function getExistingPushSubscription() {
   return registration.pushManager.getSubscription()
 }
 
+// Browsers throw these from pushManager.subscribe() when background push
+// cannot be registered even though notification permission was granted:
+// Incognito/Private windows, Brave without "Use Google services for push
+// messaging", or a site-level notification block. The raw messages
+// (e.g. "Registration failed - permission denied") mean nothing to users,
+// so callers fall back to in-app alerts instead of surfacing them.
+function isPushRegistrationBlocked(err) {
+  const msg = String(err?.message || '').toLowerCase()
+  return (
+    err?.name === 'NotAllowedError' ||
+    err?.name === 'AbortError' ||
+    msg.includes('registration failed') ||
+    msg.includes('permission denied') ||
+    msg.includes('push service not available') ||
+    msg.includes('not allowed')
+  )
+}
+
+function enableFallbackPush(reason) {
+  try {
+    localStorage.setItem(FALLBACK_KEY, 'true')
+  } catch {
+    // Storage may be unavailable in private windows; in-app alerts still work.
+  }
+  dispatchNotificationsUpdated()
+  return { mode: 'fallback', reason, subscription: null }
+}
+
+function applicationServerKeyMatches(subscription, publicKey) {
+  const existingKey = subscription?.options?.applicationServerKey
+  if (!existingKey) return false
+  const expected = urlBase64ToUint8Array(publicKey)
+  const actual = new Uint8Array(existingKey)
+  return (
+    actual.length === expected.length &&
+    actual.every((byte, index) => byte === expected[index])
+  )
+}
+
 export async function subscribeBrowserToPush({ token, userName, userRole } = {}) {
   if (!isPushSupported()) {
     throw new Error('Web Push notifications are not supported in this browser.')
@@ -83,33 +122,43 @@ export async function subscribeBrowserToPush({ token, userName, userRole } = {})
   if (permission !== 'granted') {
     throw new Error(
       permission === 'denied'
-        ? 'Notification permission is blocked in your browser settings.'
+        ? 'Notification permission is blocked in your browser settings. Click the tune/lock icon left of the address bar, set Notifications to Allow, then reload.'
         : 'Notification permission was dismissed.'
     )
   }
 
-  const registration = await registerServiceWorker()
+  let registration
+  try {
+    registration = await registerServiceWorker()
+  } catch (regErr) {
+    if (isPushRegistrationBlocked(regErr)) return enableFallbackPush('blocked')
+    throw regErr
+  }
+
+  const keyRes = await fetch(`${API_BASE}/api/notifications/vapid-public-key`)
+  const keyData = await keyRes.json()
+  if (!keyRes.ok || !keyData.publicKey) {
+    throw new Error('Could not retrieve VAPID public key from server.')
+  }
+
   let subscription = await registration.pushManager.getSubscription()
 
-  if (!subscription) {
-    const keyRes = await fetch(`${API_BASE}/api/notifications/vapid-public-key`)
-    const keyData = await keyRes.json()
-    if (!keyRes.ok || !keyData.publicKey) {
-      throw new Error('Could not retrieve VAPID public key from server.')
-    }
+  // A subscription created with an older VAPID key (e.g. the server
+  // restarted with temporary keys) can never receive pushes again and
+  // makes subscribe() throw InvalidStateError, so replace it.
+  if (subscription && !applicationServerKeyMatches(subscription, keyData.publicKey)) {
+    await subscription.unsubscribe().catch(() => {})
+    subscription = null
+  }
 
+  if (!subscription) {
     try {
       subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
       })
     } catch (subErr) {
-      const msg = String(subErr?.message || '').toLowerCase()
-      if (msg.includes('push service not available') || subErr?.name === 'AbortError') {
-        localStorage.setItem(FALLBACK_KEY, 'true')
-        dispatchNotificationsUpdated()
-        return { mode: 'fallback', subscription: null }
-      }
+      if (isPushRegistrationBlocked(subErr)) return enableFallbackPush('blocked')
       throw subErr
     }
   }

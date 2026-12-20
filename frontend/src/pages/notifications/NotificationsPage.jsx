@@ -187,11 +187,11 @@ export default function NotificationsPage() {
       if (result?.mode === 'fallback') {
         await showServiceWorkerNotification(
           'ResQMeal Notifications Enabled',
-          'Push alerts are now active for your account.'
+          'In-app alerts are now active for your account.'
         )
         setStatusMessage({
-          text: 'Notifications enabled! You will receive claim and match updates on this device.',
-          type: 'success',
+          text: 'In-app alerts are on. This browser blocked background push registration, so alerts arrive while ResQMeal is open. For alerts when the tab is closed, use a normal (non-Incognito) window, set Notifications to Allow via the tune/lock icon left of the address bar, and on Brave enable "Use Google services for push messaging" in brave://settings/privacy — then reload and enable push again.',
+          type: 'warning',
         })
       } else {
         setStatusMessage({
@@ -367,7 +367,9 @@ export default function NotificationsPage() {
                   }`}
                 >
                   {pushSubscribed
-                    ? 'Active (Works when closed)'
+                    ? pushMode === 'fallback'
+                      ? 'In-app alerts active'
+                      : 'Active (Works when closed)'
                     : permissionState === 'denied'
                     ? 'Blocked in browser'
                     : 'Not enabled on this device'}
@@ -436,6 +438,8 @@ export default function NotificationsPage() {
             className={`mt-4 px-4 py-2.5 rounded-xl text-sm font-medium ${
               statusMessage.type === 'error'
                 ? 'bg-red-50 text-red-700 border border-red-200 dark:bg-red-950/50 dark:text-red-300 dark:border-red-800'
+                : statusMessage.type === 'warning'
+                ? 'bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
                 : 'bg-[#E8F0E8] text-[#237A45] border border-[#C6DEC8] dark:bg-[#283B2E] dark:text-[#A5D6A7] dark:border-[#3D5A44]'
             }`}
           >

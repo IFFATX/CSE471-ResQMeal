@@ -11,3 +11,12 @@ services:
         sync: false
       - key: JWT_SECRET
         sync: false
+      # Set these in the Render dashboard so VAPID keys stay stable across
+      # restarts; without them the server generates temporary keys and
+      # existing push subscriptions stop receiving notifications.
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false

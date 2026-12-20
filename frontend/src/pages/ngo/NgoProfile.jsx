@@ -502,8 +502,8 @@ function NgoProfile() {
           </div>
         </form>
 
-        {/* Live Summary Card */}
-        <aside className={`${cardStyle} p-6 space-y-5`}>
+        {/* Profile Summary (always visible, not inside a card) */}
+        <section className="p-6 space-y-5">
           <div>
             <h3 className="text-lg font-bold text-[#237A45] dark:text-[#A5D6A7]">
               Profile Summary
@@ -571,7 +571,7 @@ function NgoProfile() {
               {accountInfo.phone && <p>{accountInfo.phone}</p>}
             </div>
           )}
-        </aside>
+        </section>
       </div>
     </div>
   )

@@ -428,43 +428,49 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
           <div className="flex-1 w-full flex flex-col gap-5">
             {/* Summary Cards — crisp numeric pills without awkward "00" */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="bg-[#fffcf5] border border-[#d4cab5] rounded-[20px] p-5 flex items-center gap-3.5">
-                <div className="w-[44px] h-[44px] rounded-[12px] bg-[#fff0c3] flex items-center justify-center shrink-0">
-                  <img src="/assets/figma/clock-3.svg" alt="" className="w-5 h-5" />
+              <div className="bg-[#fffcf5] border border-[#d4cab5] rounded-[20px] p-5 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-[44px] h-[44px] rounded-[12px] bg-[#fff0c3] flex items-center justify-center shrink-0">
+                    <img src="/assets/figma/clock-3.svg" alt="" className="w-5 h-5" />
+                  </div>
+                  <span className="shrink-0 font-['Plus_Jakarta_Sans',sans-serif] font-bold text-[22px] text-[#227a47] bg-[#f4f1e8] px-3 py-1 rounded-xl tabular-nums">
+                    {pendingNgoClaims.length}
+                  </span>
                 </div>
-                <div className="flex-1 min-w-0">
+                <div className="min-w-0">
                   <p className="font-semibold text-[13px] text-[#25251f]">Awaiting a donor</p>
                   <p className="text-[11px] text-[#7b7c6f]">Pending requests</p>
                 </div>
-                <span className="font-['Plus_Jakarta_Sans',sans-serif] font-bold text-[22px] text-[#227a47] bg-[#f4f1e8] px-3 py-1 rounded-xl tabular-nums">
-                  {pendingNgoClaims.length}
-                </span>
               </div>
 
-              <div className="bg-[#fffcf5] border border-[#d4cab5] rounded-[20px] p-5 flex items-center gap-3.5">
-                <div className="w-[44px] h-[44px] rounded-[12px] bg-[#e3ecdd] flex items-center justify-center shrink-0">
-                  <img src="/assets/figma/circle-check.svg" alt="" className="w-5 h-5" />
+              <div className="bg-[#fffcf5] border border-[#d4cab5] rounded-[20px] p-5 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-[44px] h-[44px] rounded-[12px] bg-[#e3ecdd] flex items-center justify-center shrink-0">
+                    <img src="/assets/figma/circle-check.svg" alt="" className="w-5 h-5" />
+                  </div>
+                  <span className="shrink-0 font-['Plus_Jakarta_Sans',sans-serif] font-bold text-[22px] text-[#227a47] bg-[#f4f1e8] px-3 py-1 rounded-xl tabular-nums">
+                    {confirmedNgoClaims.length}
+                  </span>
                 </div>
-                <div className="flex-1 min-w-0">
+                <div className="min-w-0">
                   <p className="font-semibold text-[13px] text-[#25251f]">Ready to collect</p>
                   <p className="text-[11px] text-[#7b7c6f]">Confirmed claims</p>
                 </div>
-                <span className="font-['Plus_Jakarta_Sans',sans-serif] font-bold text-[22px] text-[#227a47] bg-[#f4f1e8] px-3 py-1 rounded-xl tabular-nums">
-                  {confirmedNgoClaims.length}
-                </span>
               </div>
 
-              <div className="bg-[#fffcf5] border border-[#d4cab5] rounded-[20px] p-5 flex items-center gap-3.5">
-                <div className="w-[44px] h-[44px] rounded-[12px] bg-[#e3ecdd] flex items-center justify-center shrink-0">
-                  <img src="/assets/figma/hand-heart.svg" alt="" className="w-5 h-5" />
+              <div className="bg-[#fffcf5] border border-[#d4cab5] rounded-[20px] p-5 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-[44px] h-[44px] rounded-[12px] bg-[#e3ecdd] flex items-center justify-center shrink-0">
+                    <img src="/assets/figma/hand-heart.svg" alt="" className="w-5 h-5" />
+                  </div>
+                  <span className="shrink-0 font-['Plus_Jakarta_Sans',sans-serif] font-bold text-[22px] text-[#227a47] bg-[#f4f1e8] px-3 py-1 rounded-xl tabular-nums">
+                    {confirmedServings}
+                  </span>
                 </div>
-                <div className="flex-1 min-w-0">
+                <div className="min-w-0">
                   <p className="font-semibold text-[13px] text-[#25251f]">Meals to share</p>
                   <p className="text-[11px] text-[#7b7c6f]">Confirmed servings today</p>
                 </div>
-                <span className="font-['Plus_Jakarta_Sans',sans-serif] font-bold text-[22px] text-[#227a47] bg-[#f4f1e8] px-3 py-1 rounded-xl tabular-nums">
-                  {confirmedServings}
-                </span>
               </div>
             </div>
 

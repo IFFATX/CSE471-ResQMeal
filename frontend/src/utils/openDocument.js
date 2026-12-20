@@ -1,6 +1,6 @@
 // Opens a private verification document in a new tab.
 // The file needs the login token, so it is downloaded with fetch first.
-const API_URL = 'http://localhost:5000'
+const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000' : '')
 
 export const openDocument = async (verificationId, index, token) => {
   const newTab = window.open('', '_blank')

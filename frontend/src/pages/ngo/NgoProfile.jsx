@@ -13,6 +13,7 @@ import {
   Save,
   ShieldCheck,
 } from 'lucide-react'
+import VerifiedBadge from '../../components/common/VerifiedBadge.jsx'
 
 const API_BASE_URL = 'http://localhost:5000'
 
@@ -66,6 +67,7 @@ function NgoProfile() {
   const canLoadProfile = Boolean(token && userRole === 'ngo')
 
   const [accountInfo, setAccountInfo] = useState(user)
+  const [isApproved, setIsApproved] = useState(false)
   const [hasExistingProfile, setHasExistingProfile] = useState(false)
   const [savedProfile, setSavedProfile] = useState(null)
   const [loading, setLoading] = useState(canLoadProfile)
@@ -106,6 +108,21 @@ function NgoProfile() {
             foodPreference: data.profile.foodPreference || 'both',
           })
         }
+
+        const verificationResponse = await fetch(`${API_BASE_URL}/api/verification/me`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        })
+        const verificationData = await verificationResponse.json()
+
+        if (!verificationResponse.ok) {
+          throw new Error(
+            verificationData.message || 'Failed to load verification status.'
+          )
+        }
+
+        setIsApproved(Boolean(verificationData.isApproved))
       } catch (error) {
         setStatusMessage(
           error.message || 'Could not connect to the backend server.'
@@ -520,11 +537,14 @@ function NgoProfile() {
               <p className="text-xs uppercase tracking-wider text-[#A49A87] dark:text-[#758579] font-semibold">
                 Organization Name
               </p>
-              <p className="font-semibold text-[#2E2B24] dark:text-[#E0E6DF] mt-0.5">
-                {savedProfile?.organizationName ||
-                  formData.organizationName ||
-                  'Not set yet'}
-              </p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                <p className="font-semibold text-[#2E2B24] dark:text-[#E0E6DF]">
+                  {savedProfile?.organizationName ||
+                    formData.organizationName ||
+                    'Not set yet'}
+                </p>
+                {isApproved && <VerifiedBadge />}
+              </div>
             </div>
 
             <div>

@@ -20,7 +20,7 @@ import FoodClaims from '../FoodClaims'
 import SmartMatchPanel from '../../components/matching/SmartMatchPanel.jsx'
 
 // Backend address (same as Login / Register)
-const API_URL = 'http://localhost:5000'
+const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000' : '')
 
 const cardStyle = `
   bg-[#FFFCF5] dark:bg-[#202923]

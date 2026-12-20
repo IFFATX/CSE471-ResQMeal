@@ -18,7 +18,7 @@ import VerifiedBadge from '../../components/common/VerifiedBadge.jsx'
 import { openDocument } from '../../utils/openDocument.js'
 
 // Backend address (same as Login / Register)
-const API_URL = 'http://localhost:5000'
+const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000' : '')
 
 const ROLES = ['donor', 'ngo', 'volunteer', 'admin']
 const ROLE_LABEL = { donor: 'Donor', ngo: 'NGO', volunteer: 'Volunteer', admin: 'Admin' }

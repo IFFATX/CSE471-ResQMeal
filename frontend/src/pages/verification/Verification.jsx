@@ -17,7 +17,7 @@ import VerifiedBadge from '../../components/common/VerifiedBadge.jsx'
 import { openDocument } from '../../utils/openDocument.js'
 
 // Backend address (same as Login / Register)
-const API_URL = 'http://localhost:5000'
+const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000' : '')
 
 const MAX_FILES = 3
 const MAX_FILE_SIZE = 5 * 1024 * 1024 // 5 MB

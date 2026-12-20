@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import VerifiedBadge from '../../components/common/VerifiedBadge.jsx'
 
-const API_BASE_URL = 'http://localhost:5000'
+const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000' : '')
 
 const FOOD_PREFERENCE_OPTIONS = [
   {

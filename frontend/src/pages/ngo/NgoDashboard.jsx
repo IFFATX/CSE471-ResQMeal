@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
+  ShieldCheck,
 } from 'lucide-react'
 
 const API_BASE_URL = 'http://localhost:5000'
@@ -72,6 +73,19 @@ function NgoDashboard() {
           Manage your organization profile and prepare to rescue surplus meals.
         </p>
       </section>
+
+      <div className="mb-6 flex items-center justify-between gap-4 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4">
+        <p className="flex items-center gap-3 text-sm text-amber-800">
+          <ShieldCheck size={18} />
+          Get verified: upload your NGO Registration Certificate so donors know your organization is trusted.
+        </p>
+        <Link
+          to="/dashboard/verification"
+          className="whitespace-nowrap text-sm font-semibold text-amber-800 underline"
+        >
+          Go to Verification →
+        </Link>
+      </div>
 
       <div className={`${cardStyle} p-6 sm:p-8`}>
         {loading ? (

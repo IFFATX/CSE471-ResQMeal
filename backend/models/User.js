@@ -1,5 +1,4 @@
-
-import mongoose from 'mongoose'
+import mongoose from "mongoose";
 
 const userSchema = new mongoose.Schema(
   {
@@ -34,7 +33,7 @@ const userSchema = new mongoose.Schema(
     // User role
     role: {
       type: String,
-      enum: ['donor', 'ngo', 'volunteer', 'admin'],
+      enum: ["donor", "ngo", "volunteer", "admin"],
       required: true,
     },
 
@@ -49,20 +48,28 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+
+    // Blocked by admin (Module 2: manage access)
+    isBlocked: {
+      type: Boolean,
+      default: false,
+    },
+
     // User preferences
     preferences: {
+      // Light or dark mode. Empty until the user picks one, so the
+      // device's theme is used (and then saved) on their first login.
       theme: {
         type: String,
-        enum: ['light', 'dark'],
-        default: 'light',
+        enum: ["light", "dark"],
       },
     },
   },
   {
     timestamps: true,
-  }
-)
+  },
+);
 
-const User = mongoose.model('User', userSchema)
+const User = mongoose.model("User", userSchema);
 
-export default User
+export default User;

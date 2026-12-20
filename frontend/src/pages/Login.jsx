@@ -4,7 +4,7 @@ import { useTheme } from "../context/ThemeContext";
 
 function Login() {
   const navigate = useNavigate();
-  const { setThemePreference } = useTheme();
+  const { applyUserTheme } = useTheme();
 
   const [formData, setFormData] = useState({
     email: "",
@@ -35,13 +35,16 @@ function Login() {
     setLoading(true);
 
     try {
-      const response = await fetch("http://localhost:5000/api/auth/login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "http://localhost:5000" : "")}/api/auth/login`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(formData),
         },
-        body: JSON.stringify(formData),
-      });
+      );
 
       const data = await response.json();
 
@@ -60,9 +63,8 @@ function Login() {
       // Save logged-in user information
       sessionStorage.setItem("user", JSON.stringify(data.user));
 
-      // Restore user's saved theme preference
-      const savedTheme = data.user.preferences?.theme || "light";
-      setThemePreference(savedTheme);
+      // Use the account's saved theme (or save the current one if it has none yet)
+      applyUserTheme(data.user);
 
       // Redirect to common dashboard
       navigate("/dashboard", { replace: true });

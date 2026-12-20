@@ -1,4 +1,3 @@
-
 @import "tailwindcss";
 
 /* =====================================
@@ -6,7 +5,6 @@
 ===================================== */
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
-
 
 /* =====================================
    RESQMEAL TYPOGRAPHY
@@ -16,7 +14,6 @@
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 }
-
 
 /* =====================================
    GLOBAL STYLES
@@ -35,7 +32,9 @@ body {
   min-width: 320px;
   min-height: 100vh;
   font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  transition: background-color 300ms ease, color 300ms ease;
+  transition:
+    background-color 300ms ease,
+    color 300ms ease;
 }
 
 /* Remove default button and input font differences */
@@ -74,3 +73,232 @@ select {
   }
 }
 
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(6px);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.02) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes checkPop {
+  0% {
+    transform: scale(0);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.2);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-pop-in {
+  animation: popIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-check-pop {
+  animation: checkPop 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* =====================================
+   DARK MODE FOR MAPS (Leaflet)
+   Every map in the app follows the theme:
+   darker map tiles and controls in dark mode
+===================================== */
+
+[data-theme="dark"] .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
+}
+
+[data-theme="dark"] .leaflet-bar a {
+  background-color: #202923 !important;
+  color: #e8e2d6 !important;
+  border-color: #3a4a3f !important;
+}
+
+[data-theme="dark"] .leaflet-control-attribution {
+  background: rgba(32, 41, 35, 0.8) !important;
+  color: #a8b3aa !important;
+}
+
+/* =====================================
+   DARK MODE FOR ALL PAGES
+   Some pages use fixed light colours (cream cards, dark text)
+   with no dark version. In dark mode each of those colours is
+   swapped for its dark-theme colour here.
+   An element that already has its own dark: colour keeps it.
+===================================== */
+
+/* Dropdown lists, checkboxes and date pickers in dark style */
+[data-theme="dark"] select,
+[data-theme="dark"] input,
+[data-theme="dark"] textarea {
+  color-scheme: dark;
+}
+
+/* Cream cards, inputs and buttons -> dark card */
+[data-theme="dark"] [class~="bg-[#fffcf5]" i]:not([class*="dark:bg-"]) {
+  background-color: #202923;
+}
+
+/* Beige page background -> dark page */
+[data-theme="dark"] [class~="bg-[#e4dccb]" i]:not([class*="dark:bg-"]) {
+  background-color: #171d19;
+}
+
+/* Light green boxes and badges -> dark green */
+[data-theme="dark"] [class~="bg-[#e3ecdd]" i]:not([class*="dark:bg-"]) {
+  background-color: #263b2d;
+}
+
+/* Light number pills -> dark */
+[data-theme="dark"] [class~="bg-[#f4f1e8]" i]:not([class*="dark:bg-"]) {
+  background-color: #2a342d;
+}
+
+/* Light yellow icon boxes -> dark yellow */
+[data-theme="dark"] [class~="bg-[#fff0c3]" i]:not([class*="dark:bg-"]) {
+  background-color: #3b3420;
+}
+
+/* Thin divider lines */
+[data-theme="dark"] [class~="bg-[#cfc5b0]" i]:not([class*="dark:bg-"]) {
+  background-color: #3d4a40;
+}
+
+/* Beige borders -> dark borders */
+[data-theme="dark"] [class~="border-[#d4cab5]" i]:not([class*="dark:border-"]) {
+  border-color: #3d4a40;
+}
+
+/* Near-black headings and text -> light text */
+[data-theme="dark"] [class~="text-[#25251f]" i]:not([class*="dark:text-"]) {
+  color: #e0e6df;
+}
+
+/* Grey text -> light grey */
+[data-theme="dark"] [class~="text-[#7b7c6f]" i]:not([class*="dark:text-"]) {
+  color: #a8b5a9;
+}
+
+/* Dark green text -> light green */
+[data-theme="dark"] [class~="text-[#227a47]" i]:not([class*="dark:text-"]),
+[data-theme="dark"] [class~="text-[#185b36]" i]:not([class*="dark:text-"]),
+[data-theme="dark"] [class~="text-[#5a7d65]" i]:not([class*="dark:text-"]) {
+  color: #a5d6a7;
+}
+
+/* Dark yellow text -> light yellow */
+[data-theme="dark"] [class~="text-[#8a6500]" i]:not([class*="dark:text-"]) {
+  color: #e6c36a;
+}
+
+/* Red text, error boxes and "Rejected" badges -> readable red */
+[data-theme="dark"] [class~="text-red-700"]:not([class*="dark:text-"]) {
+  color: #fca5a5;
+}
+
+[data-theme="dark"] [class~="bg-red-50"]:not([class*="dark:bg-"]),
+[data-theme="dark"] [class~="bg-red-100"]:not([class*="dark:bg-"]) {
+  background-color: #3b2323;
+}
+
+/* Hover colours that would vanish on a dark background */
+[data-theme="dark"] [class~="hover:bg-red-50"]:hover {
+  background-color: #3b2323;
+}
+
+[data-theme="dark"] [class~="hover:bg-[#e3ecdd]" i]:hover {
+  background-color: #2c4233;
+}
+
+[data-theme="dark"] [class~="hover:text-[#25251f]" i]:hover {
+  color: #ffffff;
+}
+
+[data-theme="dark"] [class~="hover:text-[#227a47]" i]:hover {
+  color: #c8e6c9;
+}
+
+/* Scrollbars (sidebar and page) follow the theme */
+[data-theme="dark"] {
+  scrollbar-color: #4a5a4e #1b221e;
+}
+
+/* =====================================
+   DARK MODE: VOLUNTEER PROFILE PAGE
+   White cards, grey inputs and dark green text
+   on the Setup Volunteer Profile page
+===================================== */
+
+/* White cards with a beige border -> dark card */
+[data-theme="dark"]
+  [class~="bg-white"][class~="border-[#d6d0c4]" i]:not([class*="dark:bg-"]) {
+  background-color: #202923;
+}
+
+/* Grey inputs and vehicle buttons -> dark inputs */
+[data-theme="dark"] [class~="bg-[#f5f3ef]" i]:not([class*="dark:bg-"]) {
+  background-color: #2a342d;
+}
+
+/* Light green boxes (selected vehicle, "Need help?", "Profile saved!") */
+[data-theme="dark"] [class~="bg-[#e6f4ec]" i]:not([class*="dark:bg-"]) {
+  background-color: #263b2d;
+}
+
+/* Availability switch when off */
+[data-theme="dark"] [class~="bg-[#d6d0c4]" i]:not([class*="dark:bg-"]) {
+  background-color: #4a5a4e;
+}
+
+/* Beige borders -> dark borders */
+[data-theme="dark"] [class~="border-[#d6d0c4]" i]:not([class*="dark:border-"]) {
+  border-color: #3d4a40;
+}
+
+/* Dark green labels and values -> light text */
+[data-theme="dark"] [class~="text-[#1a3c2e]" i]:not([class*="dark:text-"]),
+[data-theme="dark"] [class~="text-[#374151]" i]:not([class*="dark:text-"]) {
+  color: #e0e6df;
+}
+
+/* Grey hints -> light grey */
+[data-theme="dark"] [class~="text-[#6b7280]" i]:not([class*="dark:text-"]) {
+  color: #a8b5a9;
+}
+
+/* Green star and small green text -> light green */
+[data-theme="dark"] [class~="text-[#2d8a56]" i]:not([class*="dark:text-"]) {
+  color: #a5d6a7;
+}
+
+/* Faint "ResQMeal" watermark at the bottom */
+[data-theme="dark"] [class~="text-[#1a3c2e]/15" i] {
+  color: rgb(224 230 223 / 0.15);
+}
+
+/* Placeholder text inside the inputs */
+[data-theme="dark"] [class~="placeholder:text-[#6b7280]" i]::placeholder {
+  color: #8f9b91;
+}
+
+/* Hover colours that would vanish on a dark background */
+[data-theme="dark"] [class~="hover:text-[#1a3c2e]" i]:hover {
+  color: #ffffff;
+}
+
+[data-theme="dark"] [class~="hover:bg-[#e6f4ec]" i]:hover {
+  background-color: #2c4233;
+}

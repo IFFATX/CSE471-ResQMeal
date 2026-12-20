@@ -60,15 +60,76 @@ export const getVolunteerStatus = async (userId) => {
   };
 };
 
+// Other names for each service area: spellings, neighbourhoods and Bangla names,
+// so addresses typed in English or returned in Bangla by the map still match.
+// A volunteer in "Mirpur" also sees Mirpur 1, Mirpur 10, Mirpur 11 and so on.
+const AREA_NAMES = {
+  dhanmondi: ["ধানমন্ডি", "ধানমণ্ডি"],
+  gulshan: ["গুলশান"],
+  banani: ["বনানী"],
+  mohammadpur: ["মোহাম্মদপুর", "মোহাম্মাদপুর"],
+  mirpur: ["মিরপুর"],
+  uttara: ["উত্তরা"],
+  motijheel: ["মতিঝিল"],
+  badda: ["বাড্ডা"],
+  "old dhaka": [
+    "Puran Dhaka",
+    "Lalbagh",
+    "Chawkbazar",
+    "Chowk Bazar",
+    "Bangshal",
+    "Kotwali",
+    "Sutrapur",
+    "Wari",
+    "Gendaria",
+    "Sadarghat",
+    "পুরান ঢাকা",
+    "লালবাগ",
+    "চকবাজার",
+    "বংশাল",
+    "কোতোয়ালী",
+    "কোতোয়ালি",
+    "সূত্রাপুর",
+    "ওয়ারী",
+    "গেন্ডারিয়া",
+    "সদরঘাট",
+  ],
+  bashundhara: ["বসুন্ধরা"],
+  baridhara: ["বারিধারা"],
+  mohakhali: ["মহাখালী"],
+  tejgaon: ["তেজগাঁও"],
+  farmgate: ["ফার্মগেট"],
+  "kawran bazar": ["Karwan Bazar", "কারওয়ান বাজার"],
+  rampura: ["রামপুরা"],
+  khilgaon: ["খিলগাঁও"],
+  malibagh: ["মালিবাগ"],
+  moghbazar: ["Mogbazar", "মগবাজার"],
+  shahbag: ["Shahbagh", "শাহবাগ"],
+  paltan: ["পল্টন"],
+  azimpur: ["আজিমপুর"],
+  lalmatia: ["লালমাটিয়া"],
+  shyamoli: ["শ্যামলী"],
+  jatrabari: ["যাত্রাবাড়ী"],
+  cantonment: ["ক্যান্টনমেন্ট"],
+};
+
+// Some Bangla letters (য়, ড়, ঢ়) can be stored in two ways; accept both
+const namePattern = (name) =>
+  escapeRegex(name)
+    .replace(/\u09DF|\u09AF\u09BC/g, "(?:\u09DF|\u09AF\u09BC)")
+    .replace(/\u09DC|\u09A1\u09BC/g, "(?:\u09DC|\u09A1\u09BC)")
+    .replace(/\u09DD|\u09A2\u09BC/g, "(?:\u09DD|\u09A2\u09BC)");
+
 // Delivery filter for a volunteer's service area.
-// "Dhanmondi" matches a pickup area or address that contains "Dhanmondi".
+// "Gulshan" matches a pickup area or address that contains "Gulshan" or "গুলশান".
 export const serviceAreaFilter = (serviceArea) => {
   const area = String(serviceArea || "")
     .split(",")[0]
     .trim();
   if (!area) return {};
 
-  const contains = new RegExp(escapeRegex(area), "i");
+  const names = [area, ...(AREA_NAMES[area.toLowerCase()] || [])];
+  const contains = new RegExp(names.map(namePattern).join("|"), "i");
   return { $or: [{ pickupArea: contains }, { pickupAddress: contains }] };
 };
 

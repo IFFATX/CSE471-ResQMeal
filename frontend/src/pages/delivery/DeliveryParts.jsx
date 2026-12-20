@@ -1,5 +1,6 @@
 // Shared pieces for the delivery pages (Module 2, Member-4)
 
+import { useCallback, useEffect, useState } from "react";
 import {
   Check,
   CircleCheck,
@@ -12,7 +13,12 @@ import {
   RefreshCw,
   UserRound,
 } from "lucide-react";
-import { formatTime } from "./deliveryApi";
+import {
+  deliveryApi,
+  formatTime,
+  getCurrentUser,
+  useAutoRefresh,
+} from "./deliveryApi";
 
 // Styles that match the rest of ResQMeal
 export const cardStyle = `
@@ -56,8 +62,115 @@ export const headingStyle = "text-[#237A45] dark:text-[#A5D6A7]";
 export const textStyle = "text-[#625E54] dark:text-[#E0E6DF]";
 export const mutedStyle = "text-[#7A756A] dark:text-[#A8B5A9]";
 
-// Page title with a refresh button
+// A volunteer has accepted these and they aren't delivered yet
+const IN_PROGRESS = ["assigned", "picked_up"];
+
+const STAGE_TEXT = {
+  volunteer: {
+    assigned: "Go to the pickup",
+    picked_up: "Take it to the drop-off",
+  },
+  other: {
+    assigned: "Volunteer is on the way to the pickup",
+    picked_up: "Volunteer is taking it to the NGO",
+  },
+};
+
+// Top-right badge on the delivery pages: shows when a delivery is on its way.
+// Volunteers also see why new requests are hidden (one delivery at a time).
+export function ActiveDeliveryBadge({ refreshKey = 0 }) {
+  const [inProgress, setInProgress] = useState([]);
+  const isVolunteer = getCurrentUser()?.role === "volunteer";
+
+  const load = useCallback(async () => {
+    try {
+      const data = await deliveryApi("/mine");
+      setInProgress(
+        (data.data || []).filter((delivery) =>
+          IN_PROGRESS.includes(delivery.status),
+        ),
+      );
+    } catch {
+      // Not logged in or the server is offline: just hide the badge
+    }
+  }, []);
+
+  // Load now, and again whenever the Refresh button is pressed
+  useEffect(() => {
+    const timer = setTimeout(load, 0);
+    return () => clearTimeout(timer);
+  }, [load, refreshKey]);
+
+  useAutoRefresh(load);
+
+  if (inProgress.length === 0) return null;
+
+  const first = inProgress[0];
+  const stage = STAGE_TEXT[isVolunteer ? "volunteer" : "other"][first.status];
+
+  return (
+    <div
+      role="status"
+      className="inline-flex items-start gap-2.5 px-4 py-2.5 rounded-xl border border-[#E9D6A3] dark:border-[#5E5130] bg-[#FBF1D6] dark:bg-[#3B3420]"
+    >
+      <span
+        className="relative flex w-2.5 h-2.5 mt-1.5 shrink-0"
+        aria-hidden="true"
+      >
+        <span className="absolute inline-flex w-full h-full rounded-full bg-[#C99A2E] dark:bg-[#E6C36A] opacity-75 animate-ping" />
+        <span className="relative inline-flex w-2.5 h-2.5 rounded-full bg-[#C99A2E] dark:bg-[#E6C36A]" />
+      </span>
+      <span className="text-sm">
+        <span className="block font-semibold text-[#8A6500] dark:text-[#E6C36A]">
+          {inProgress.length === 1
+            ? `Delivery in progress: ${first.foodName}`
+            : `${inProgress.length} deliveries in progress`}
+        </span>
+        <span className="block text-xs text-[#9C7F3C] dark:text-[#CDB98A]">
+          {inProgress.length === 1
+            ? stage
+            : inProgress.map((delivery) => delivery.foodName).join(", ")}
+          {isVolunteer && " · Finish it to see new requests"}
+        </span>
+      </span>
+    </div>
+  );
+}
+
+// Page title, with the delivery-in-progress badge and a refresh button on the right
 export function PageHeader({ title, subtitle, onRefresh, refreshing }) {
+  const [busy, setBusy] = useState(false);
+  const [updated, setUpdated] = useState(false);
+  const [badgeKey, setBadgeKey] = useState(0);
+
+  // Reload the page's data and the badge, and show that it happened
+  const handleRefresh = async () => {
+    setBusy(true);
+    setUpdated(false);
+    setBadgeKey((key) => key + 1);
+    const started = Date.now();
+
+    try {
+      await onRefresh();
+    } finally {
+      // Keep the spinner visible for a moment, so the click feels responsive
+      const wait = Math.max(0, 600 - (Date.now() - started));
+      setTimeout(() => {
+        setBusy(false);
+        setUpdated(true);
+      }, wait);
+    }
+  };
+
+  // "Updated" goes back to "Refresh" after 3 seconds
+  useEffect(() => {
+    if (!updated) return undefined;
+    const timer = setTimeout(() => setUpdated(false), 3000);
+    return () => clearTimeout(timer);
+  }, [updated]);
+
+  const spinning = busy || refreshing;
+
   return (
     <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
       <div>
@@ -67,21 +180,33 @@ export function PageHeader({ title, subtitle, onRefresh, refreshing }) {
         <p className={`mt-2 ${mutedStyle}`}>{subtitle}</p>
       </div>
 
-      {onRefresh && (
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={refreshing}
-          className={secondaryButton}
-        >
-          <RefreshCw
-            size={16}
-            className={refreshing ? "animate-spin" : ""}
-            aria-hidden="true"
-          />
-          Refresh
-        </button>
-      )}
+      <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+        <ActiveDeliveryBadge refreshKey={badgeKey} />
+
+        {onRefresh && (
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={spinning}
+            className={secondaryButton}
+          >
+            {updated && !spinning ? (
+              <Check
+                size={16}
+                className="text-[#237A45] dark:text-[#A5D6A7]"
+                aria-hidden="true"
+              />
+            ) : (
+              <RefreshCw
+                size={16}
+                className={spinning ? "animate-spin" : ""}
+                aria-hidden="true"
+              />
+            )}
+            {spinning ? "Refreshing..." : updated ? "Updated" : "Refresh"}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

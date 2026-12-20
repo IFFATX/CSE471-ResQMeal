@@ -10,7 +10,7 @@ import {
   Clock,
   Users,
   Loader2,
-  Sparkles,
+  RefreshCw,
   AlertCircle,
   Navigation,
 } from 'lucide-react'
@@ -71,6 +71,16 @@ function createFoodMarkerIcon(foodType, isSelected) {
   })
 }
 
+function timeAgo(date, now) {
+  const seconds = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 1000))
+  if (seconds < 10) return 'just now'
+  if (seconds < 60) return `${seconds}s ago`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.floor(minutes / 60)
+  return `${hours}h ago`
+}
+
 function NearbyMap() {
   const token = getStoredToken()
 
@@ -84,19 +94,22 @@ function NearbyMap() {
   const [foodType, setFoodType] = useState('all')
   const [listings, setListings] = useState([])
   const [selectedId, setSelectedId] = useState(null)
-
   const [loading, setLoading] = useState(Boolean(token))
   const [locating, setLocating] = useState(false)
-  const [seeding, setSeeding] = useState(false)
+  const [lastUpdated, setLastUpdated] = useState(null)
+  const [now, setNow] = useState(() => new Date())
+  const inFlightRef = useRef(false)
   const [locationNote, setLocationNote] = useState(
     'Default center loaded. Click "Use My Location" or click anywhere on the map.'
   )
   const [errorMessage, setErrorMessage] = useState('')
 
-  const fetchNearbyListings = useCallback(
-    async (targetCenter, targetRadius, targetFoodType) => {
+  const loadListings = useCallback(
+    async (targetCenter, targetRadius, targetFoodType, { showSpinner = false } = {}) => {
       if (!token) return
-      setLoading(true)
+      if (inFlightRef.current) return
+      inFlightRef.current = true
+      if (showSpinner) setLoading(true)
       setErrorMessage('')
 
       try {
@@ -123,12 +136,14 @@ function NearbyMap() {
         }
 
         setListings(data.listings || [])
+        setLastUpdated(new Date())
       } catch (error) {
         setErrorMessage(
           error.message || 'Could not connect to the backend server.'
         )
       } finally {
-        setLoading(false)
+        inFlightRef.current = false
+        if (showSpinner) setLoading(false)
       }
     },
     [token]
@@ -205,7 +220,14 @@ function NearbyMap() {
     }
   }, [token])
 
-  // Refresh nearby listings when filters change and periodically for new posts.
+  // Keep a live clock for the "updated X ago" label.
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 5_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  // Load listings immediately, poll every 10s for new donor posts, and refresh
+  // when the tab becomes visible or the window regains focus.
   useEffect(() => {
     if (!token) return
     let cancelled = false
@@ -252,13 +274,26 @@ function NearbyMap() {
     }
 
     loadNearby()
-    const refreshTimer = window.setInterval(loadNearby, 15_000)
+
+    const refreshTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') loadNearby()
+    }, 10_000)
+
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible') loadNearby()
+    }
+    const handleFocus = () => loadNearby()
+
+    window.addEventListener('focus', handleFocus)
+    document.addEventListener('visibilitychange', handleVisible)
 
     return () => {
       cancelled = true
       window.clearInterval(refreshTimer)
+      window.removeEventListener('focus', handleFocus)
+      document.removeEventListener('visibilitychange', handleVisible)
     }
-  }, [token, center, radiusKm, foodType])
+  }, [token, center, radiusKm, foodType, loadListings])
 
   // Sync markers and radius circle on the Leaflet map
   useEffect(() => {
@@ -350,35 +385,6 @@ function NearbyMap() {
     }
   }
 
-  const handleSeedDemo = async () => {
-    if (!token) return
-    setSeeding(true)
-    setErrorMessage('')
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/map/seed`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(center),
-      })
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Failed to seed sample listings.')
-      }
-
-      await fetchNearbyListings(center, radiusKm, foodType)
-    } catch (error) {
-      setErrorMessage(error.message || 'Could not seed sample listings.')
-    } finally {
-      setSeeding(false)
-    }
-  }
-
   const cardStyle =
     'bg-[#FFFCF5] dark:bg-[#202923] border border-[#E8DDC9] dark:border-[#3D4A40] rounded-2xl shadow-sm transition-colors duration-300'
 
@@ -413,7 +419,7 @@ function NearbyMap() {
             Nearby Food Listings Map
           </h1>
           <p className="text-[#7A756A] dark:text-[#A8B5A9] mt-1 text-sm">
-            Explore available surplus meals around your current location within your chosen radius.
+            Explore available surplus meals around your current location. The map refreshes automatically every few seconds.
           </p>
         </div>
 
@@ -434,16 +440,12 @@ function NearbyMap() {
 
           <button
             type="button"
-            onClick={handleSeedDemo}
-            disabled={seeding}
+            onClick={() => loadListings(center, radiusKm, foodType, { showSpinner: true })}
+            disabled={loading}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#DED3BF] dark:border-[#3D4A40] bg-[#FFFCF5] dark:bg-[#202923] hover:bg-[#F3EBDD] dark:hover:bg-[#293A30] text-[#237A45] dark:text-[#A5D6A7] font-semibold text-sm transition disabled:opacity-60"
           >
-            {seeding ? (
-              <Loader2 size={16} className="animate-spin" />
-            ) : (
-              <Sparkles size={16} />
-            )}
-            Load Sample Listings
+            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+            Refresh
           </button>
         </div>
       </section>
@@ -528,8 +530,20 @@ function NearbyMap() {
             <Navigation size={13} className="text-[#237A45] dark:text-[#A5D6A7]" />
             {locationNote}
           </span>
-          <span className="font-semibold text-[#237A45] dark:text-[#A5D6A7]">
-            {loading ? 'Searching...' : `${listings.length} listing(s) found`}
+          <span className="inline-flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F0E8] px-2 py-0.5 text-[11px] font-bold text-[#237A45] dark:bg-[#293A30] dark:text-[#A5D6A7]">
+              <span className="relative flex h-1.5 w-1.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#237A45] opacity-75"></span>
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#237A45]"></span>
+              </span>
+              Live
+            </span>
+            <span className="text-[#7A756A] dark:text-[#A8B5A9]">
+              {lastUpdated ? `Updated ${timeAgo(lastUpdated, now)}` : 'Waiting for data...'}
+            </span>
+            <span className="font-semibold text-[#237A45] dark:text-[#A5D6A7]">
+              {loading ? 'Searching...' : `${listings.length} listing(s) found`}
+            </span>
           </span>
         </div>
       </section>
@@ -580,8 +594,8 @@ function NearbyMap() {
                 No food listings within {radiusKm} km.
               </p>
               <p className="text-xs text-[#7A756A] dark:text-[#A8B5A9]">
-                Try increasing the radius slider, clicking another spot on the map, or clicking{' '}
-                <strong>Load Sample Listings</strong>.
+                Try increasing the radius slider or clicking another spot on the map.
+                If you are a donor, post food so it appears here in real time.
               </p>
             </div>
           ) : (

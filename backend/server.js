@@ -14,7 +14,6 @@ import volunteerRoutes from "./routes/volunteerRoutes.js";
 import foodClaimRoutes from "./routes/foodClaimRoutes.js";
 import ngoRoutes from "./routes/ngoRoutes.js";
 import mapRoutes from "./routes/mapRoutes.js";
-import { seedSampleFoodListings } from "./controllers/foodClaimController.js";
 
 import foodRoutes from "./routes/foodRoutes.js";
 import { expireFoodListings } from "./controllers/foodController.js";
@@ -115,7 +114,6 @@ if (process.env.NODE_ENV === "production") {
 const startServer = async () => {
   try {
     await connectDB();
-    await seedSampleFoodListings();
     await seedDemoAdmin();
     await expireFoodListings();
     const listingExpiryTimer = setInterval(() => {

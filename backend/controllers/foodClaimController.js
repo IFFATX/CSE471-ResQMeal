@@ -70,49 +70,6 @@ const normalizeFoodListing = (doc, donorMap = new Map()) => {
   }
 }
 
-// Initial seed helper to populate sample listings matching the Figma design
-export const seedSampleFoodListings = async () => {
-  const count = await FoodListing.countDocuments()
-  if (count === 0) {
-    await FoodListing.insertMany([
-      {
-        foodName: 'Chicken biryani',
-        foodCategory: 'Cooked Meal',
-        donorName: 'Dhanmondi Kitchen',
-        quantity: '40 servings',
-        servingsCount: 40,
-        pickupLocation: 'Dhanmondi - 1.2 km',
-        pickupDeadline: 'By 9:00 PM',
-        freshnessNote: 'Prepared today - Safe to share',
-        status: 'Available',
-      },
-      {
-        foodName: 'Fresh bread & rolls',
-        foodCategory: 'Bakery',
-        donorName: 'Bread & Beyond',
-        quantity: '50 portions',
-        servingsCount: 50,
-        pickupLocation: 'Dhanmondi - 1.8 km',
-        pickupDeadline: 'By 8:30 PM',
-        freshnessNote: 'Prepared today - Safe to share',
-        status: 'Available',
-      },
-      {
-        foodName: 'Rice & vegetable curry',
-        foodCategory: 'Vegetarian',
-        donorName: 'Community Table',
-        quantity: '30 servings',
-        servingsCount: 30,
-        pickupLocation: 'Kalabagan - 2.4 km',
-        pickupDeadline: 'By 9:30 PM',
-        freshnessNote: 'Prepared today - Safe to share',
-        status: 'Available',
-      },
-    ])
-    console.log('Sample food listings seeded successfully!')
-  }
-}
-
 // @desc    Get food listings (defaults to Available; supports ?status=Claimed|All)
 // @route   GET /api/food/available
 export const getAvailableFoodListings = async (req, res) => {

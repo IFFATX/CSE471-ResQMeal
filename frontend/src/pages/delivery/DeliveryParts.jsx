@@ -67,7 +67,7 @@ export const mutedStyle = "text-[#7A756A] dark:text-[#A8B5A9]";
 const IN_PROGRESS = ["assigned", "picked_up"];
 
 // How long a success pop-up stays on screen
-const TOAST_MS = 15000;
+const TOAST_MS = 6000;
 
 // When a delivery last moved to a new stage (location updates don't count)
 const lastStageTime = (delivery) =>

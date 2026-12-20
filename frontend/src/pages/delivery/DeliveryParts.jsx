@@ -12,6 +12,7 @@ import {
   Phone,
   RefreshCw,
   UserRound,
+  X,
 } from "lucide-react";
 import {
   deliveryApi,
@@ -65,6 +66,121 @@ export const mutedStyle = "text-[#7A756A] dark:text-[#A8B5A9]";
 // A volunteer has accepted these and they aren't delivered yet
 const IN_PROGRESS = ["assigned", "picked_up"];
 
+// How long a success pop-up stays on screen
+const TOAST_MS = 15000;
+
+// When a delivery last moved to a new stage (location updates don't count)
+const lastStageTime = (delivery) =>
+  Math.max(
+    ...[
+      delivery.createdAt,
+      delivery.acceptedAt,
+      delivery.pickupVerifiedAt,
+      delivery.handoverVerifiedAt,
+      delivery.cancelledAt,
+    ].map((time) => (time ? new Date(time).getTime() : 0)),
+  );
+
+// "Delivery done" pop-up in the top-right corner: closes itself after 15 seconds
+// (the timer pauses while the mouse is over it or you're on another tab), or with the X button
+function SuccessToast({ text, food: knownFood = "" }) {
+  const [left, setLeft] = useState(TOAST_MS);
+  const [paused, setPaused] = useState(false);
+  const [open, setOpen] = useState(true);
+  const [foundFood, setFoundFood] = useState("");
+  const food = knownFood || foundFood;
+  const done = !open || left <= 0;
+
+  // Which food is this about? The delivery that changed stage most recently
+  // (skipped when the food is already known)
+  useEffect(() => {
+    if (knownFood) return undefined;
+    let stopped = false;
+
+    const findFood = async () => {
+      try {
+        const data = await deliveryApi("/mine");
+        const latest = (data.data || []).reduce(
+          (best, delivery) =>
+            !best || lastStageTime(delivery) > lastStageTime(best)
+              ? delivery
+              : best,
+          null,
+        );
+        if (
+          !stopped &&
+          latest &&
+          Date.now() - lastStageTime(latest) < 10 * 60 * 1000
+        ) {
+          setFoundFood(latest.foodName || "");
+        }
+      } catch {
+        // The message still shows, just without the food name
+      }
+    };
+
+    findFood();
+    return () => {
+      stopped = true;
+    };
+  }, [knownFood]);
+
+  useEffect(() => {
+    if (done || paused) return undefined;
+    // The clock doesn't run while this tab is hidden
+    const timer = setInterval(
+      () => setLeft((ms) => (document.hidden ? ms : Math.max(0, ms - 100))),
+      100,
+    );
+    return () => clearInterval(timer);
+  }, [done, paused]);
+
+  if (done) return null;
+
+  // "Handover confirmed. Delivery complete!" → "Handover confirmed: Chicken Biryani" + "Delivery complete!"
+  const [first, ...rest] = text.split(/(?<=[.!])\s+/);
+  const title = food ? `${first.replace(/[.!]$/, "")}: ${food}` : first;
+  const detail = rest.join(" ");
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      className="fixed z-[60] top-24 right-4 left-4 sm:left-auto sm:w-96 animate-pop-in"
+    >
+      <div className="relative overflow-hidden rounded-2xl border border-[#CFE3D3] dark:border-[#3D4A40] bg-[#FFFCF5] dark:bg-[#202923] shadow-xl p-4 pr-11 flex items-start gap-3">
+        <span className="animate-check-pop w-10 h-10 shrink-0 rounded-full bg-[#237A45] text-white flex items-center justify-center">
+          <Check size={20} strokeWidth={3} aria-hidden="true" />
+        </span>
+
+        <div className="min-w-0 pt-0.5">
+          <p className="font-bold text-[#211F1B] dark:text-[#F0F3EE]">
+            {title}
+          </p>
+          {detail && <p className={`mt-0.5 text-sm ${mutedStyle}`}>{detail}</p>}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          aria-label="Close"
+          className="absolute top-3 right-3 p-1 rounded-lg text-[#7A756A] dark:text-[#A8B5A9] hover:bg-[#F3EBDD] dark:hover:bg-[#293A30] transition-colors cursor-pointer"
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+
+        {/* Time left before it closes */}
+        <div
+          className="absolute bottom-0 left-0 h-1 bg-[#237A45] dark:bg-[#A5D6A7]"
+          style={{ width: `${(left / TOAST_MS) * 100}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 const STAGE_TEXT = {
   volunteer: {
     assigned: "Go to the pickup",
@@ -76,24 +192,80 @@ const STAGE_TEXT = {
   },
 };
 
+// Pop-up for the donor and NGO when a delivery is done.
+// (The volunteer already gets one when they confirm the handover.)
+const DONE_POPUP = {
+  donor: "Handover confirmed. The NGO has received your food!",
+  ngo: "Handover confirmed. Delivery complete!",
+};
+
+// Each delivery's status from the last check, kept for this tab
+// (so changing pages doesn't lose it)
+const readSeen = (key) => {
+  try {
+    return JSON.parse(sessionStorage.getItem(key));
+  } catch {
+    return null;
+  }
+};
+
+const saveSeen = (key, seen) => {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(seen));
+  } catch {
+    // Storage is full or blocked: the pop-ups just won't show
+  }
+};
+
 // Top-right badge on the delivery pages: shows when a delivery is on its way.
 // Volunteers also see why new requests are hidden (one delivery at a time).
+// Donors and NGOs also get a pop-up when a delivery is done.
 export function ActiveDeliveryBadge({ refreshKey = 0 }) {
   const [inProgress, setInProgress] = useState([]);
-  const isVolunteer = getCurrentUser()?.role === "volunteer";
+  const [popup, setPopup] = useState(null);
+  const user = getCurrentUser();
+  const role = user?.role;
+  const userId = user?.id || user?._id || "";
+  const isVolunteer = role === "volunteer";
 
   const load = useCallback(async () => {
     try {
       const data = await deliveryApi("/mine");
+      const list = data.data || [];
       setInProgress(
-        (data.data || []).filter((delivery) =>
-          IN_PROGRESS.includes(delivery.status),
-        ),
+        list.filter((delivery) => IN_PROGRESS.includes(delivery.status)),
       );
+
+      // Donor and NGO: was anything delivered since the last check?
+      const message = DONE_POPUP[role];
+      if (!message) return;
+
+      const key = `deliveryStages:${userId}`;
+      const before = readSeen(key);
+      const now = Object.fromEntries(
+        list.map((delivery) => [delivery._id, delivery.status]),
+      );
+      saveSeen(key, now);
+
+      // First check in this tab: nothing to compare with yet
+      if (!before) return;
+
+      const justDelivered = list
+        .filter(
+          (delivery) =>
+            delivery.status === "delivered" &&
+            before[delivery._id] !== "delivered",
+        )
+        .sort((a, b) => lastStageTime(b) - lastStageTime(a));
+
+      if (justDelivered.length > 0) {
+        const latest = justDelivered[0];
+        setPopup({ key: latest._id, text: message, food: latest.foodName });
+      }
     } catch {
       // Not logged in or the server is offline: just hide the badge
     }
-  }, []);
+  }, [role, userId]);
 
   // Load now, and again whenever the Refresh button is pressed
   useEffect(() => {
@@ -103,37 +275,44 @@ export function ActiveDeliveryBadge({ refreshKey = 0 }) {
 
   useAutoRefresh(load);
 
-  if (inProgress.length === 0) return null;
-
   const first = inProgress[0];
-  const stage = STAGE_TEXT[isVolunteer ? "volunteer" : "other"][first.status];
+  const stage =
+    first && STAGE_TEXT[isVolunteer ? "volunteer" : "other"][first.status];
 
   return (
-    <div
-      role="status"
-      className="inline-flex items-start gap-2.5 px-4 py-2.5 rounded-xl border border-[#E9D6A3] dark:border-[#5E5130] bg-[#FBF1D6] dark:bg-[#3B3420]"
-    >
-      <span
-        className="relative flex w-2.5 h-2.5 mt-1.5 shrink-0"
-        aria-hidden="true"
-      >
-        <span className="absolute inline-flex w-full h-full rounded-full bg-[#C99A2E] dark:bg-[#E6C36A] opacity-75 animate-ping" />
-        <span className="relative inline-flex w-2.5 h-2.5 rounded-full bg-[#C99A2E] dark:bg-[#E6C36A]" />
-      </span>
-      <span className="text-sm">
-        <span className="block font-semibold text-[#8A6500] dark:text-[#E6C36A]">
-          {inProgress.length === 1
-            ? `Delivery in progress: ${first.foodName}`
-            : `${inProgress.length} deliveries in progress`}
-        </span>
-        <span className="block text-xs text-[#9C7F3C] dark:text-[#CDB98A]">
-          {inProgress.length === 1
-            ? stage
-            : inProgress.map((delivery) => delivery.foodName).join(", ")}
-          {isVolunteer && " · Finish it to see new requests"}
-        </span>
-      </span>
-    </div>
+    <>
+      {popup && (
+        <SuccessToast key={popup.key} text={popup.text} food={popup.food} />
+      )}
+
+      {first && (
+        <div
+          role="status"
+          className="inline-flex items-start gap-2.5 px-4 py-2.5 rounded-xl border border-[#E9D6A3] dark:border-[#5E5130] bg-[#FBF1D6] dark:bg-[#3B3420]"
+        >
+          <span
+            className="relative flex w-2.5 h-2.5 mt-1.5 shrink-0"
+            aria-hidden="true"
+          >
+            <span className="absolute inline-flex w-full h-full rounded-full bg-[#C99A2E] dark:bg-[#E6C36A] opacity-75 animate-ping" />
+            <span className="relative inline-flex w-2.5 h-2.5 rounded-full bg-[#C99A2E] dark:bg-[#E6C36A]" />
+          </span>
+          <span className="text-sm">
+            <span className="block font-semibold text-[#8A6500] dark:text-[#E6C36A]">
+              {inProgress.length === 1
+                ? `Delivery in progress: ${first.foodName}`
+                : `${inProgress.length} deliveries in progress`}
+            </span>
+            <span className="block text-xs text-[#9C7F3C] dark:text-[#CDB98A]">
+              {inProgress.length === 1
+                ? stage
+                : inProgress.map((delivery) => delivery.foodName).join(", ")}
+              {isVolunteer && " · Finish it to see new requests"}
+            </span>
+          </span>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -211,9 +390,14 @@ export function PageHeader({ title, subtitle, onRefresh, refreshing }) {
   );
 }
 
-// Green or red message box
+// Messages: "Handover confirmed" (delivery done) pops up;
+// everything else stays in a green or red box where it happened
 export function Notice({ type = "success", text }) {
   if (!text) return null;
+
+  if (type !== "error" && text.startsWith("Handover confirmed")) {
+    return <SuccessToast key={text} text={text} />;
+  }
 
   const styles =
     type === "error"

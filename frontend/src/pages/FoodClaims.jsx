@@ -35,11 +35,15 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
     }
   })()
 
-  const ngoName =
-    storedUser?.role === 'ngo' && storedUser?.name ? storedUser.name : 'Hope Kitchen'
-  const ngoUserIdForClaim =
-    storedUser?.role === 'ngo' ? storedUser?._id || storedUser?.id || null : null
-  const displayName = storedUser?.name || ngoName
+  const token = sessionStorage.getItem('token')
+  const userRole = storedUser?.role || ''
+  const isNgo = userRole === 'ngo'
+  const isDonor = userRole === 'donor'
+  const isAdmin = userRole === 'admin'
+
+  const ngoName = isNgo && storedUser?.name ? storedUser.name : ''
+  const ngoUserIdForClaim = isNgo ? storedUser?._id || storedUser?.id || null : null
+  const displayName = storedUser?.name || (isDonor ? 'Donor' : isNgo ? ngoName : 'Guest')
   const initials = displayName
     .split(' ')
     .filter(Boolean)
@@ -75,18 +79,23 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
       const availParams = new URLSearchParams({ status: 'Available' })
       if (category !== 'All food types') availParams.set('category', category)
 
+      const authHeaders = token ? { Authorization: `Bearer ${token}` } : {}
       const [availRes, claimedRes, ngoClaimsRes, reviewRes] = await Promise.all([
         fetch(`${API_BASE}/api/food/available?${availParams.toString()}`),
         fetch(`${API_BASE}/api/food/available?status=Claimed`),
-        fetch(`${API_BASE}/api/claims/ngo/${encodeURIComponent(ngoName)}`),
-        fetch(`${API_BASE}/api/claims/review-queue`),
+        isNgo && ngoName
+          ? fetch(`${API_BASE}/api/claims/ngo/${encodeURIComponent(ngoName)}`)
+          : Promise.resolve(null),
+        (isDonor || isAdmin) && token
+          ? fetch(`${API_BASE}/api/claims/review-queue`, { headers: authHeaders })
+          : Promise.resolve(null),
       ])
 
       const [availJson, claimedJson, ngoClaimsJson, reviewJson] = await Promise.all([
         availRes.json(),
         claimedRes.json(),
-        ngoClaimsRes.json(),
-        reviewRes.json(),
+        ngoClaimsRes ? ngoClaimsRes.json() : Promise.resolve(null),
+        reviewRes ? reviewRes.json() : Promise.resolve(null),
       ])
 
       setCurrentTime(Date.now())
@@ -99,11 +108,15 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
       if (claimedRes.ok && Array.isArray(claimedJson.data)) {
         setClaimedListings(claimedJson.data)
       }
-      if (ngoClaimsRes.ok && Array.isArray(ngoClaimsJson.data)) {
+      if (ngoClaimsRes && ngoClaimsRes.ok && Array.isArray(ngoClaimsJson?.data)) {
         setNgoClaims(ngoClaimsJson.data)
+      } else {
+        setNgoClaims([])
       }
-      if (reviewRes.ok && Array.isArray(reviewJson.data)) {
+      if (reviewRes && reviewRes.ok && Array.isArray(reviewJson?.data)) {
         setReviewQueue(reviewJson.data)
+      } else {
+        setReviewQueue([])
       }
     } catch (err) {
       console.error('Failed to load food & claims:', err)
@@ -246,9 +259,11 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
     setActionId(claimId)
     setFeedback({ text: '', type: '' })
     try {
+      const headers = { 'Content-Type': 'application/json' }
+      if (token) headers.Authorization = `Bearer ${token}`
       const res = await fetch(`${API_BASE}/api/claims/${claimId}/review`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ status }),
       })
       const json = await res.json()
@@ -321,28 +336,32 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
               >
                 Available food
               </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('claims')}
-                className={`px-[18px] py-[10px] rounded-full text-[14px] transition cursor-pointer ${
-                  activeTab === 'claims'
-                    ? 'bg-[#e3ecdd] text-[#227a47] font-medium'
-                    : 'text-[#7b7c6f] dark:text-[#A8B5A9] hover:text-[#25251f] font-medium'
-                }`}
-              >
-                My claims ({activeNgoClaimsCount})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('donor')}
-                className={`px-[18px] py-[10px] rounded-full text-[14px] transition cursor-pointer ${
-                  activeTab === 'donor'
-                    ? 'bg-[#e3ecdd] text-[#227a47] font-medium'
-                    : 'text-[#7b7c6f] dark:text-[#A8B5A9] hover:text-[#25251f] font-medium'
-                }`}
-              >
-                Donor review ({reviewQueue.length})
-              </button>
+              {isNgo && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('claims')}
+                  className={`px-[18px] py-[10px] rounded-full text-[14px] transition cursor-pointer ${
+                    activeTab === 'claims'
+                      ? 'bg-[#e3ecdd] text-[#227a47] font-medium'
+                      : 'text-[#7b7c6f] dark:text-[#A8B5A9] hover:text-[#25251f] font-medium'
+                  }`}
+                >
+                  My claims ({activeNgoClaimsCount})
+                </button>
+              )}
+              {(isDonor || isAdmin) && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('donor')}
+                  className={`px-[18px] py-[10px] rounded-full text-[14px] transition cursor-pointer ${
+                    activeTab === 'donor'
+                      ? 'bg-[#e3ecdd] text-[#227a47] font-medium'
+                      : 'text-[#7b7c6f] dark:text-[#A8B5A9] hover:text-[#25251f] font-medium'
+                  }`}
+                >
+                  Donor review ({reviewQueue.length})
+                </button>
+              )}
               <Link
                 to="/dashboard/profile"
                 className="px-[16px] py-[10px] rounded-full text-[14px] font-medium text-[#7b7c6f] dark:text-[#A8B5A9] hover:text-[#25251f] transition"
@@ -426,7 +445,8 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
         <div className="flex flex-col lg:flex-row gap-7 items-start">
           {/* Left Column */}
           <div className="flex-1 w-full flex flex-col gap-5">
-            {/* Summary Cards — crisp numeric pills without awkward "00" */}
+            {/* Summary Cards — NGO claim counters (hidden for donors who do not claim food) */}
+            {!isDonor && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="bg-[#fffcf5] border border-[#d4cab5] rounded-[20px] p-5 flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
@@ -473,6 +493,7 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
                 </div>
               </div>
             </div>
+            )}
 
             {/* Listing Tabs */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -499,28 +520,32 @@ export default function FoodClaims({ embedded = false, defaultTab }) {
                 >
                   Claimed ({claimedListings.length})
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('claims')}
-                  className={`cursor-pointer ${
-                    activeTab === 'claims'
-                      ? 'font-bold text-[18px] text-[#227a47]'
-                      : 'text-[14px] text-[#7b7c6f] hover:text-[#25251f]'
-                  }`}
-                >
-                  My claims ({ngoClaims.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('donor')}
-                  className={`cursor-pointer ${
-                    activeTab === 'donor'
-                      ? 'font-bold text-[18px] text-[#227a47]'
-                      : 'text-[14px] text-[#7b7c6f] hover:text-[#25251f]'
-                  }`}
-                >
-                  Donor confirm / reject ({reviewQueue.length})
-                </button>
+                {isNgo && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('claims')}
+                    className={`cursor-pointer ${
+                      activeTab === 'claims'
+                        ? 'font-bold text-[18px] text-[#227a47]'
+                        : 'text-[14px] text-[#7b7c6f] hover:text-[#25251f]'
+                    }`}
+                  >
+                    My claims ({ngoClaims.length})
+                  </button>
+                )}
+                {(isDonor || isAdmin) && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('donor')}
+                    className={`cursor-pointer ${
+                      activeTab === 'donor'
+                        ? 'font-bold text-[18px] text-[#227a47]'
+                        : 'text-[14px] text-[#7b7c6f] hover:text-[#25251f]'
+                    }`}
+                  >
+                    Donor confirm / reject ({reviewQueue.length})
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setActiveTab('matching')}

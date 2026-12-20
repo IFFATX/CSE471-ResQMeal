@@ -1,3 +1,4 @@
+import jwt from 'jsonwebtoken'
 import FoodListing from '../models/FoodListing.js'
 import Claim from '../models/Claim.js'
 import User from '../models/User.js'
@@ -7,6 +8,19 @@ import {
   notifyClaimReviewed,
   notifyClaimCancelled,
 } from '../utils/notificationService.js'
+
+async function extractOptionalUser(req) {
+  try {
+    const authHeader = req.headers.authorization
+    if (!authHeader || !authHeader.startsWith('Bearer ')) return null
+    const token = authHeader.split(' ')[1]
+    const decoded = jwt.verify(token, process.env.JWT_SECRET)
+    const user = await User.findById(decoded.id).select('-password').lean()
+    return user || null
+  } catch {
+    return null
+  }
+}
 
 const normalizeStatus = (status) => {
   const s = (status || '').toLowerCase()
@@ -344,12 +358,42 @@ export const getNgoClaims = async (req, res) => {
   }
 }
 
-// @desc    Get all pending (or filtered) claims for Donor Review
+// @desc    Get pending (or filtered) claims for Donor Review (scoped to authenticated donor's own listings)
 // @route   GET /api/claims/review-queue
 export const getDonorReviewQueue = async (req, res) => {
   try {
+    const user = await extractOptionalUser(req)
+    if (!user) {
+      return res.status(200).json({
+        success: true,
+        count: 0,
+        data: [],
+      })
+    }
+
     const { status } = req.query
     const filter = status ? { status } : { status: 'Pending' }
+
+    if (user.role === 'donor') {
+      const myListings = await FoodListing.find({ donor: user._id })
+        .select('_id')
+        .lean()
+      const myListingIds = myListings.map((l) => l._id)
+      if (myListingIds.length === 0) {
+        return res.status(200).json({
+          success: true,
+          count: 0,
+          data: [],
+        })
+      }
+      filter.foodListingId = { $in: myListingIds }
+    } else if (user.role !== 'admin') {
+      return res.status(200).json({
+        success: true,
+        count: 0,
+        data: [],
+      })
+    }
 
     const claims = await Claim.find(filter)
       .populate('foodListingId')
@@ -414,6 +458,26 @@ export const reviewClaim = async (req, res) => {
         success: false,
         message: 'Associated food listing not found.',
       })
+    }
+
+    const user = await extractOptionalUser(req)
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        message: 'Please log in as the listing owner to confirm or reject claims.',
+      })
+    }
+    if (user.role !== 'admin') {
+      const isOwner =
+        user.role === 'donor' &&
+        foodItem.donor &&
+        String(foodItem.donor) === String(user._id)
+      if (!isOwner) {
+        return res.status(403).json({
+          success: false,
+          message: 'You can only confirm or reject claims on your own food listings.',
+        })
+      }
     }
 
     if (status === 'Confirmed') {

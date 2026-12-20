@@ -267,8 +267,11 @@ export default function NotificationsPage() {
 
   const handleMarkRead = async (id) => {
     try {
+      const headers = {}
+      if (token) headers.Authorization = `Bearer ${token}`
       const res = await fetch(`${API_BASE}/api/notifications/${id}/read`, {
         method: 'PATCH',
+        headers,
       })
       if (res.ok) {
         setNotifications((prev) =>

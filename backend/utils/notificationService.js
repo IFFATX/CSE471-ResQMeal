@@ -70,27 +70,24 @@ async function resolveDonorUserId(foodItem) {
 }
 
 async function findMatchingSubscriptions({ recipientUserId, recipientRole, recipientName }) {
-  // 1. Exact userId match
+  // 1. Exact userId match — do NOT fall back to broadcasting private
+  //    user-addressed notifications to other users of the same role.
   if (recipientUserId) {
-    const byUser = await PushSubscription.find({ userId: recipientUserId }).lean()
-    if (byUser.length > 0) return byUser
+    return PushSubscription.find({ userId: recipientUserId }).lean()
   }
 
-  // 2. Name match (e.g. "Hope Kitchen")
+  // 2. Legacy fallback only when no recipientUserId exists: exact name match
   if (recipientName) {
     const nameRegex = new RegExp(`^\\s*${escapeRegex(recipientName.trim())}\\s*$`, 'i')
-    const byName = await PushSubscription.find({ userName: nameRegex }).lean()
-    if (byName.length > 0) return byName
+    return PushSubscription.find({ userName: nameRegex }).lean()
   }
 
-  // 3. Fallback to role-level subscribers (or demo admin subscribers)
-  const roleFilters = []
-  if (recipientRole && recipientRole !== 'all') {
-    roleFilters.push({ userRole: recipientRole })
+  // 3. True broadcast notifications only (recipientRole === 'all')
+  if (recipientRole === 'all') {
+    return PushSubscription.find().lean()
   }
-  roleFilters.push({ userRole: 'admin' })
 
-  return PushSubscription.find({ $or: roleFilters }).lean()
+  return []
 }
 
 export async function dispatchNotification({

@@ -7,8 +7,6 @@ import {
   getPublicVapidKey,
 } from '../utils/notificationService.js'
 
-const escapeRegex = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
 async function extractOptionalUser(req) {
   try {
     const authHeader = req.headers.authorization
@@ -22,43 +20,25 @@ async function extractOptionalUser(req) {
   }
 }
 
-function buildNotificationFilter(user, queryRole, queryName) {
+function buildNotificationFilter(user) {
+  // Unauthenticated callers must not see private user notifications
   if (!user) {
-    if (queryRole && ['donor', 'ngo'].includes(queryRole)) {
-      const filters = [{ recipientRole: queryRole }, { recipientRole: 'all' }]
-      if (queryName) {
-        filters.push({
-          recipientName: new RegExp(`^\\s*${escapeRegex(queryName)}\\s*$`, 'i'),
-        })
-      }
-      return { $or: filters }
-    }
-    return {}
+    return { recipientRole: 'all', recipientUserId: null }
   }
 
   if (user.role === 'admin') {
     return {}
   }
 
-  const orClauses = [
-    { recipientUserId: user._id },
-    { recipientRole: 'all' },
-  ]
-
-  if (user.role === 'donor' || user.role === 'ngo') {
-    // Demo/lab: show role-addressed notifications whose recipientUserId is
-    // missing OR does not belong to a user of another role. This covers
-    // legacy rows where a donor session ID was stored as the NGO recipient.
-    orClauses.push({ recipientRole: user.role })
+  // Strictly scope notifications to this user (plus true global broadcasts).
+  // Do NOT include { recipientRole: user.role } or name-only fallback, which
+  // leaked other donors' and NGOs' claim notifications across accounts.
+  return {
+    $or: [
+      { recipientUserId: user._id },
+      { recipientRole: 'all', recipientUserId: null },
+    ],
   }
-
-  if (user.name) {
-    orClauses.push({
-      recipientName: new RegExp(`^\\s*${escapeRegex(user.name)}\\s*$`, 'i'),
-    })
-  }
-
-  return { $or: orClauses }
 }
 
 // GET /api/notifications/vapid-public-key
@@ -184,9 +164,9 @@ export const sendTestPush = async (req, res) => {
 export const getNotifications = async (req, res) => {
   try {
     const user = await extractOptionalUser(req)
-    const { role, name, type, unreadOnly } = req.query
+    const { type, unreadOnly } = req.query
 
-    const baseFilter = buildNotificationFilter(user, role, name)
+    const baseFilter = buildNotificationFilter(user)
     const queryFilter = { ...baseFilter }
 
     if (type && type !== 'all') {
@@ -196,40 +176,12 @@ export const getNotifications = async (req, res) => {
       queryFilter.isRead = false
     }
 
-    const [allNotifications, subscriptionCount] = await Promise.all([
+    const [notifications, subscriptionCount] = await Promise.all([
       Notification.find(queryFilter).sort({ createdAt: -1 }).limit(60).lean(),
       user?._id
         ? PushSubscription.countDocuments({ userId: user._id })
-        : PushSubscription.countDocuments(),
+        : Promise.resolve(0),
     ])
-
-    // Post-filter: hide rows explicitly addressed to a user of another role,
-    // but keep legacy rows whose recipientUserId belongs to the wrong role
-    // (e.g. donor ID stored as NGO recipient) visible to the correct role.
-    let notifications = allNotifications
-    if (user && (user.role === 'donor' || user.role === 'ngo')) {
-      const recipientIds = [
-        ...new Set(
-          allNotifications
-            .map((n) => n.recipientUserId)
-            .filter(Boolean)
-            .map((id) => String(id))
-        ),
-      ]
-      const recipientUsers = recipientIds.length
-        ? await User.find({ _id: { $in: recipientIds } }).select('role').lean()
-        : []
-      const roleById = new Map(recipientUsers.map((u) => [String(u._id), u.role]))
-      const otherRole = user.role === 'ngo' ? 'donor' : 'ngo'
-
-      notifications = allNotifications.filter((n) => {
-        if (!n.recipientUserId) return true
-        const recipientRole = roleById.get(String(n.recipientUserId))
-        // Explicitly addressed to the other role -> hide.
-        // Wrong-role legacy ID or unknown ID -> keep for this role.
-        return recipientRole !== otherRole
-      })
-    }
 
     const unreadCount = notifications.filter((n) => !n.isRead).length
 
@@ -251,6 +203,7 @@ export const getNotifications = async (req, res) => {
 // PATCH /api/notifications/:id/read
 export const markNotificationRead = async (req, res) => {
   try {
+    const user = await extractOptionalUser(req)
     const { id } = req.params
     if (!id || id.length !== 24) {
       return res.status(400).json({
@@ -259,8 +212,9 @@ export const markNotificationRead = async (req, res) => {
       })
     }
 
-    const updated = await Notification.findByIdAndUpdate(
-      id,
+    const filter = { _id: id, ...buildNotificationFilter(user) }
+    const updated = await Notification.findOneAndUpdate(
+      filter,
       { isRead: true },
       { new: true }
     )
@@ -288,7 +242,7 @@ export const markNotificationRead = async (req, res) => {
 export const markAllNotificationsRead = async (req, res) => {
   try {
     const user = await extractOptionalUser(req)
-    const filter = buildNotificationFilter(user, req.query.role, req.query.name)
+    const filter = buildNotificationFilter(user)
     await Notification.updateMany({ ...filter, isRead: false }, { isRead: true })
 
     return res.status(200).json({
